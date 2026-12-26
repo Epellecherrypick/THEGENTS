@@ -84,5 +84,7 @@ npm test
 
 The default tests include a production build and catalog-only smoke test. To run the database integration test, set `TEST_MONGODB_URI` to a **disposable test MongoDB** and run `npm test`. The test creates and drops a randomly named `thegents_test_*` database. Do not point it at a production cluster. The integration test is skipped without this variable.
 
+If startup reports duplicate key code 11000, back up the database and run `npm run db:check-indexes` against the same database. This read-only check reports duplicate group counts without printing values. Review the affected records in Atlas before merging or correcting them, then redeploy. Missing indexed fields can also produce duplicates.
+
 Before launch, verify database backups and restore, configure monitoring and shared edge rate limiting, and review privacy, consent, retention and customer support policies. Password recovery and email verification are not implemented. The built-in rate limits are per process and are not a substitute for shared infrastructure controls. Legacy order requests from the earlier preview are not migrated into the new orders collection.
 # THEGENTS

@@ -14,7 +14,8 @@
     "test": "node --test tests/*.test.js",
     "pretest": "npm run build",
     "seed:catalog": "node scripts/seed-catalog.js",
-    "check:deploy": "node scripts/check-deploy.js"
+    "check:deploy": "node scripts/check-deploy.js",
+    "db:check-indexes": "node scripts/check-indexes.js"
   },
   "dependencies": {
     "concurrently": "^10.1.0",

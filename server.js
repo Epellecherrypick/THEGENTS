@@ -77,8 +77,10 @@ async function start() {
       serverSelectionTimeoutMS: 5000,
       ...(process.env.MONGODB_DB_NAME ? { dbName: process.env.MONGODB_DB_NAME } : {}),
     })
-    startupStage = 'MongoDB index initialization'
-    await Promise.all([User.init(), Session.init(), Order.init(), Subscriber.init()])
+    for (const [name, model] of [['users', User], ['sessions', Session], ['orders', Order], ['subscribers', Subscriber]]) {
+      startupStage = `MongoDB index initialization (${name})`
+      await model.init()
+    }
     startupStage = 'Admin bootstrap'
     await bootstrapAdmin()
     console.log('MongoDB connected')

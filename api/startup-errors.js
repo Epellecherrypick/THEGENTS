@@ -14,6 +14,9 @@ export function describeStartupError(error, stage) {
   if (configurationMessages.has(error?.message)) return error.message
   const code = Number.isInteger(error?.code) ? ` (code ${error.code})` : ''
   const message = String(error?.message || '')
+  if (error?.code === 11000) {
+    return `${stage}: Duplicate data conflicts with a unique index${code}. Back up the database and run npm run db:check-indexes to identify duplicate groups before correcting the records.`
+  }
   if (error?.code === 18 || /authentication failed|bad auth|auth failed/i.test(message)) {
     return `${stage}: MongoDB authentication failed${code}. Check the database user's username and password in MONGODB_URI. URL-encode special characters in credentials.`
   }
