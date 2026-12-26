@@ -5,6 +5,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import router from './api/routes.js'
 import { bootstrapAdmin } from './api/auth.js'
+import { describeStartupError } from './api/startup-errors.js'
 import { Order, Session, Subscriber, User } from './api/models.js'
 import { defaultProducts } from './src/catalog.js'
 
@@ -61,6 +62,7 @@ app.use((error, _request, response, _next) => {
   response.status(status).json({ error: status === 500 ? 'An unexpected error occurred.' : 'Invalid request body.' })
 })
 
+let startupStage = 'Configuration'
 async function start() {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Invalid PORT.')
   if (production && !demo) {
@@ -70,11 +72,14 @@ async function start() {
     if (!process.env.MONGODB_URI) throw new Error('MONGODB_URI is required in production.')
   }
   if (process.env.MONGODB_URI && !demo) {
+    startupStage = 'MongoDB connection'
     await mongoose.connect(process.env.MONGODB_URI, {
       serverSelectionTimeoutMS: 5000,
       ...(process.env.MONGODB_DB_NAME ? { dbName: process.env.MONGODB_DB_NAME } : {}),
     })
+    startupStage = 'MongoDB index initialization'
     await Promise.all([User.init(), Session.init(), Order.init(), Subscriber.init()])
+    startupStage = 'Admin bootstrap'
     await bootstrapAdmin()
     console.log('MongoDB connected')
   } else if (!demo) {
@@ -82,6 +87,7 @@ async function start() {
   } else {
     console.warn('Demo mode: database features are disabled.')
   }
+  startupStage = 'HTTP server startup'
   const server = app.listen(port, () => console.log(`THEGENTS listening on port ${server.address().port}`))
   const stop = () => {
     server.close(async () => {
@@ -94,7 +100,7 @@ async function start() {
 }
 
 start().catch((error) => {
-  console.error('Startup failed:', error.name === 'Error' ? error.message : error.name)
+  console.error('Startup failed:', describeStartupError(error, startupStage))
   process.exitCode = 1
   mongoose.disconnect().catch(() => {})
 })
