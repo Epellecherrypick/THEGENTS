@@ -77,6 +77,8 @@ async function start() {
       serverSelectionTimeoutMS: 5000,
       ...(process.env.MONGODB_DB_NAME ? { dbName: process.env.MONGODB_DB_NAME } : {}),
     })
+    const databaseName = String(mongoose.connection.name || 'unknown').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64)
+    console.log(`MongoDB connected to database: ${databaseName}`)
     for (const [name, model] of [['users', User], ['sessions', Session], ['orders', Order], ['subscribers', Subscriber]]) {
       startupStage = `MongoDB index initialization (${name})`
       await model.init()
