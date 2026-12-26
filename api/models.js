@@ -1,0 +1,42 @@
+import mongoose from 'mongoose'
+
+const { Schema } = mongoose
+const model = (name, schema) => mongoose.models[name] || mongoose.model(name, schema)
+const timestamps = { timestamps: true }
+
+export const User = model('User', new Schema({
+  name: { type: String, required: true, maxlength: 120 },
+  email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+  passwordHash: { type: String, required: true, select: false },
+  role: { type: String, enum: ['customer', 'admin'], default: 'customer' },
+}, timestamps))
+
+export const Session = model('Session', new Schema({
+  tokenHash: { type: String, required: true, unique: true },
+  userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+  expiresAt: { type: Date, required: true, index: { expires: 0 } },
+}, timestamps))
+
+export const Product = model('Product', new Schema({
+  name: { type: String, required: true, maxlength: 160 },
+  category: { type: String, enum: ['Shoes', 'Clothing', 'Bags'], required: true },
+  price: { type: Number, required: true, min: 0, max: 1000000 },
+  stock: { type: Number, default: 0, min: 0, max: 1000000 },
+  image: { type: String, maxlength: 2048 },
+  badge: { type: String, maxlength: 40 },
+}, timestamps))
+
+export const Order = model('Order', new Schema({
+  userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+  customerName: { type: String, required: true },
+  customerEmail: { type: String, required: true },
+  items: [{ productId: String, name: String, price: Number, quantity: Number }],
+  total: { type: Number, required: true },
+  status: { type: String, enum: ['Pending', 'Processing', 'Shipped', 'Delivered', 'Cancelled'], default: 'Pending' },
+  payment: { type: String, enum: ['Demo'], default: 'Demo' },
+  checkoutKey: { type: String, required: true },
+}, timestamps).index({ userId: 1, checkoutKey: 1 }, { unique: true }))
+
+export const Subscriber = model('Subscriber', new Schema({
+  email: { type: String, required: true, unique: true },
+}, timestamps))

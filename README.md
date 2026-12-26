@@ -57,6 +57,22 @@ npm start
 
 Production startup requires a MongoDB connection, HTTPS site origin and admin bootstrap configuration. The server serves the built site and API together. Use `/api/health` as the readiness endpoint. `DEMO_MODE=true` starts a catalog-only preview without database features and is unsuitable for launch.
 
+## Docker
+
+Build from the project root. Supply the public site settings as build arguments so Vite includes them in the frontend.
+
+```sh
+docker build -t thegents --build-arg SITE_URL=https://your-domain.com --build-arg VITE_SUPPORT_EMAIL=support@your-domain.com --build-arg "VITE_DELIVERY_INFO=Your delivery policy" --build-arg "VITE_RETURNS_INFO=Your returns policy" .
+```
+
+Run with the server settings supplied at runtime.
+
+```sh
+docker run --env-file .env -p 5000:5000 thegents
+```
+
+Set `SITE_URL` in the runtime environment to the same HTTPS origin used for the build. Supply MongoDB and admin credentials only at runtime. Terminate HTTPS at your hosting edge or reverse proxy. The image excludes local `.env` files.
+
 ## Verification
 
 ```sh

@@ -1,0 +1,45 @@
+export const defaultProducts = [
+  {
+    id: 1,
+    name: 'Cinder Court 01',
+    category: 'Shoes',
+    price: 198,
+    image: 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=1200&q=85',
+    badge: 'New',
+  },
+  {
+    id: 2,
+    name: 'Atelier Wool Coat',
+    category: 'Clothing',
+    price: 320,
+    image: 'https://images.unsplash.com/photo-1539533018447-63fcce2678e3?auto=format&fit=crop&w=1200&q=85',
+  },
+  {
+    id: 3,
+    name: 'Frame Carryall',
+    category: 'Bags',
+    price: 245,
+    image: 'https://images.unsplash.com/photo-1553062407-98eeb64c6a62?auto=format&fit=crop&w=1200&q=85',
+  },
+  {
+    id: 4,
+    name: 'Vale Leather Runner',
+    category: 'Shoes',
+    price: 224,
+    image: 'https://images.unsplash.com/photo-1549298916-b41d501d3772?auto=format&fit=crop&w=1200&q=85',
+  },
+  {
+    id: 5,
+    name: 'Origin Overshirt',
+    category: 'Clothing',
+    price: 168,
+    image: 'https://images.unsplash.com/photo-1598033129183-c4f50c736f10?auto=format&fit=crop&w=1200&q=85',
+  },
+  {
+    id: 6,
+    name: 'No. 4 Weekender',
+    category: 'Bags',
+    price: 278,
+    image: 'https://images.unsplash.com/photo-1553062407-98eeb64c6a62?auto=format&fit=crop&w=1200&q=85',
+  },
+]
