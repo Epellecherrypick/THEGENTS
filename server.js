@@ -36,7 +36,7 @@ app.use((_request, response, next) => {
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'")
   next()
 })
-app.use(express.json({ limit: '16kb' }))
+app.use(express.json({ limit: '256kb' }))
 app.get('/api/health', (_request, response) => {
   const mongo = mongoose.connection.readyState === 1
   const ready = mongo || demo

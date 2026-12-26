@@ -123,6 +123,15 @@
 .admin-image-preview { display: flex; align-items: center; gap: 12px; }
 .admin-image-preview img { width: 76px; height: 86px; object-fit: cover; border-radius: 6px; }
 .admin-image-error { color: #903e30; font-size: 13px; }
+.admin-form textarea { width: 100%; resize: vertical; border: 1px solid var(--a-line); border-radius: 7px; padding: 10px; font: inherit; background: var(--a-card); color: var(--a-ink); }
+.admin-field-heading, .admin-size-row { display: flex; align-items: center; gap: 8px; }
+.admin-field-heading { justify-content: space-between; font-size: 13px; }
+.admin-size-fields, .admin-variant { display: grid; gap: 10px; }
+.admin-size-row input:first-child { flex: 1; }
+.admin-size-row input:nth-child(2) { width: 74px; }
+.admin-variant { border: 1px solid var(--a-line); border-radius: 8px; padding: 12px; min-width: 0; }
+.admin-variant legend { font-size: 12px; font-weight: 700; }
+.admin-variant input[type="color"] { height: 40px; padding: 4px; }
 .admin-modal-actions { display: flex; justify-content: end; gap: 9px; margin-top: 20px; }
 .admin-order-detail p { display: flex; justify-content: space-between; gap: 12px; }
 .admin-detail-items { display: grid; gap: 9px; border-block: 1px solid var(--a-line); padding: 14px 0; }

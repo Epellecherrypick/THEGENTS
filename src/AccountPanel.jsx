@@ -59,7 +59,7 @@ function AccountPanel({ initialMode = 'account', user, setUser, logout, cart = [
     event.preventDefault()
     run(async () => {
       const data = await api('/checkout/demo', {
-        method: 'POST', body: { checkoutKey, items: cart.map(({ id, quantity }) => ({ id, quantity })) },
+        method: 'POST', body: { checkoutKey, items: cart.map(({ id, variantId, size, quantity }) => ({ id, variantId, size, quantity })) },
       })
       setReceipt(data.order)
       setView('receipt')
@@ -99,7 +99,7 @@ function AccountPanel({ initialMode = 'account', user, setUser, logout, cart = [
       </form>}
       {view === 'checkout' && user && <form className="demo-form" onSubmit={checkout}>
         <p>Review your bag. This records a demo order. No money will be charged.</p>
-        {cart.map((item) => <div className="demo-order" key={item.id}><span>{item.name} × {item.quantity}</span><strong>{currency(item.price * item.quantity)}</strong></div>)}
+        {cart.map((item) => <div className="demo-order" key={item.cartKey || item.id}><span>{item.name} {[item.color, item.size].filter(Boolean).join(' · ')} × {item.quantity}</span><strong>{currency(item.price * item.quantity)}</strong></div>)}
         <div className="demo-order"><strong>Estimated total</strong><strong>{currency(subtotal)}</strong></div>
         <button className="panel-action" disabled={busy || !cart.length}>Place demo order</button>
       </form>}

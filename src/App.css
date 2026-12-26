@@ -80,6 +80,16 @@ button.text-link { border-top: 0; border-left: 0; border-right: 0; background: t
 .product-meta h3 { margin: 0 0 5px; font-family: Georgia, serif; font-size: 17px; }
 .product-meta p { margin: 0; color: var(--muted); font-size: 12px; }
 .product-meta strong { font-size: 13px; white-space: nowrap; }
+.product-options { margin-top: 14px; display: grid; gap: 8px; }
+.product-options > span, .product-description { color: var(--muted); font-size: 12px; }
+.color-swatches, .size-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.color-swatches button { width: 24px; height: 24px; border: 2px solid var(--paper); border-radius: 50%; cursor: pointer; }
+.color-swatches button.selected { outline: 1px solid var(--ink); outline-offset: 1px; }
+.size-options button { background: transparent; border: 1px solid var(--line); padding: 5px 9px; font-size: 12px; cursor: pointer; }
+.size-options button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.size-options button:disabled { opacity: .4; cursor: not-allowed; text-decoration: line-through; }
+.product-description { margin-top: 14px; line-height: 1.5; }
+.product-description summary { cursor: pointer; }
 .skeleton-card { height: 485px; }
 .skeleton-card div { height: 430px; background: linear-gradient(115deg, var(--paper-2), #f7f3ec 48%, var(--paper-2)); background-size: 220% 100%; animation: shimmer 1.25s ease-in-out infinite; }
 .skeleton-card span { display: block; height: 10px; width: 65%; background: var(--paper-2); margin-top: 12px; }

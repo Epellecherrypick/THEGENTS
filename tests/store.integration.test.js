@@ -81,7 +81,25 @@ test('accounts, admin catalog and demo orders with an isolated MongoDB database'
   assert.equal(order.data.order.total, 39.98)
   const retry = await request('/checkout/demo', { method: 'POST', cookie: customer.cookie, body: checkout })
   assert.equal(retry.data.order.id, order.data.order.id)
-  assert.equal((await request('/me/orders', { cookie: customer.cookie })).data.orders.length, 1)
+  const sizedProduct = await request('/admin/products', {
+    method: 'POST', cookie: admin.cookie,
+    body: { name: 'Sized Coat', brand: 'THEGENTS', sku: 'COAT-01', category: 'Clothing', price: 25, stock: 0,
+      variants: [{ color: 'Navy', hex: '#112244', stock: 0, sizes: [{ size: 'M', stock: 2 }, { size: 'L', stock: 0 }] }] },
+  })
+  assert.equal(sizedProduct.status, 201)
+  const sized = sizedProduct.data.product
+  const variantId = sized.variants[0].id
+  assert.equal(sized.variants[0].stock, 2)
+  const sizedCheckout = (size) => request('/checkout/demo', {
+    method: 'POST', cookie: customer.cookie,
+    body: { checkoutKey: randomBytes(16).toString('hex'), items: [{ id: sized.id, variantId, size, quantity: 1 }] },
+  })
+  assert.equal((await sizedCheckout('L')).status, 409)
+  const sizedOrder = await sizedCheckout('M')
+  assert.equal(sizedOrder.status, 201)
+  assert.equal(sizedOrder.data.order.items[0].color, 'Navy')
+  assert.equal(sizedOrder.data.order.items[0].size, 'M')
+  assert.equal((await request('/me/orders', { cookie: customer.cookie })).data.orders.length, 2)
   assert.equal((await request(`/admin/orders/${order.data.order.id}`, {
     method: 'PATCH', cookie: admin.cookie, body: { status: 'Processing' },
   })).status, 200)

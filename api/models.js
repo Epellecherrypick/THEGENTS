@@ -17,12 +17,30 @@ export const Session = model('Session', new Schema({
   expiresAt: { type: Date, required: true, index: { expires: 0 } },
 }, timestamps))
 
+const sizeSchema = new Schema({
+  size: { type: String, required: true, maxlength: 30 },
+  stock: { type: Number, required: true, min: 0, max: 1000000 },
+}, { _id: false })
+
+const variantSchema = new Schema({
+  color: { type: String, required: true, maxlength: 60 },
+  hex: { type: String, required: true, match: /^#[0-9a-f]{6}$/i },
+  stock: { type: Number, required: true, min: 0, max: 1000000 },
+  image: { type: String, maxlength: 2048 },
+  sizes: { type: [sizeSchema], default: [] },
+})
+
 export const Product = model('Product', new Schema({
   name: { type: String, required: true, maxlength: 160 },
+  brand: { type: String, maxlength: 100 },
+  description: { type: String, maxlength: 3000 },
+  sku: { type: String, maxlength: 80 },
   category: { type: String, enum: ['Shoes', 'Clothing', 'Bags'], required: true },
   price: { type: Number, required: true, min: 0, max: 1000000 },
   stock: { type: Number, default: 0, min: 0, max: 1000000 },
   image: { type: String, maxlength: 2048 },
+  variants: { type: [variantSchema], default: [] },
+  sizes: { type: [sizeSchema], default: [] },
   badge: { type: String, maxlength: 40 },
 }, timestamps))
 
@@ -35,7 +53,7 @@ export const Order = model('Order', new Schema({
   userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
   customerName: { type: String, required: true },
   customerEmail: { type: String, required: true },
-  items: [{ productId: String, name: String, price: Number, quantity: Number }],
+  items: [{ productId: String, variantId: String, color: String, size: String, brand: String, sku: String, name: String, price: Number, quantity: Number }],
   total: { type: Number, required: true },
   status: { type: String, enum: ['Pending', 'Processing', 'Shipped', 'Delivered', 'Cancelled'], default: 'Pending' },
   payment: { type: String, enum: ['Demo'], default: 'Demo' },

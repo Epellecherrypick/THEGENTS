@@ -12,7 +12,14 @@ const statuses = ['Pending', 'Processing', 'Shipped', 'Delivered', 'Cancelled']
 const isId = (value) => typeof value === 'string' && /^[a-f0-9]{24}$/i.test(value)
 const cleanText = (value, max) => typeof value === 'string' && value.trim().length <= max ? value.trim() : ''
 const fail = (response, status, error) => response.status(status).json({ error })
-const productView = (product) => ({ id: String(product._id), name: product.name, category: product.category, price: product.price, stock: product.stock, image: product.image, badge: product.badge })
+const productView = (product) => ({
+  id: String(product._id), name: product.name, category: product.category, price: product.price,
+  brand: product.brand, description: product.description, sku: product.sku,
+  stock: product.stock, image: product.image, badge: product.badge, sizes: product.sizes || [],
+  variants: (product.variants || []).map((variant) => ({
+    id: String(variant._id), color: variant.color, hex: variant.hex, stock: variant.stock, image: variant.image, sizes: variant.sizes || [],
+  })),
+})
 const orderView = (order) => ({
   id: String(order._id), customerId: String(order.userId), customerName: order.customerName,
   customerEmail: order.customerEmail, items: order.items, total: order.total,
@@ -124,20 +131,64 @@ router.get('/products', async (_request, response) => {
   response.json(products.map(productView))
 })
 
+function validImage(image) {
+  if (!image || /^\/api\/images\/[a-f0-9]{24}$/i.test(image)) return true
+  try { return new URL(image).protocol === 'https:' } catch { return false }
+}
+
+function parseSizes(input) {
+  if (input === undefined) return []
+  if (!Array.isArray(input) || input.length > 30) return null
+  const seen = new Set()
+  const sizes = []
+  for (const entry of input) {
+    const size = cleanText(entry?.size, 30)
+    const stock = entry?.stock
+    if (!size || seen.has(size.toLowerCase()) || !Number.isInteger(stock) || stock < 0 || stock > 1000000) return null
+    seen.add(size.toLowerCase())
+    sizes.push({ size, stock })
+  }
+  return sizes
+}
+
 function productInput(body) {
   const name = cleanText(body?.name, 160)
   const category = body?.category
   const price = body?.price
-  const stock = body?.stock
+  let stock = body?.stock
+  const brand = cleanText(body?.brand || '', 100)
+  const description = cleanText(body?.description || '', 3000)
+  const sku = cleanText(body?.sku || '', 80)
+  const sizes = parseSizes(body?.sizes)
   const image = cleanText(body?.image || '', 2048)
   const badge = cleanText(body?.badge || '', 40)
   if (!name || !categories.includes(category) || typeof price !== 'number' || !Number.isFinite(price) ||
       price < 0 || price > 1000000 || Math.abs(Math.round(price * 100) - price * 100) > 0.000001 ||
-      !Number.isInteger(stock) || stock < 0 || stock > 1000000) return null
-  if (image && !/^\/api\/images\/[a-f0-9]{24}$/i.test(image)) {
-    try { if (new URL(image).protocol !== 'https:') return null } catch { return null }
+      sizes === null || !Number.isInteger(stock) || stock < 0 || stock > 1000000) return null
+  if (!validImage(image) || (body.variants !== undefined && (!Array.isArray(body.variants) || body.variants.length > 20))) return null
+  const variants = []
+  const colors = new Set()
+  const variantIds = new Set()
+  for (const entry of body.variants || []) {
+    const color = cleanText(entry?.color, 60)
+    const hex = cleanText(entry?.hex, 7)
+    const variantImage = cleanText(entry?.image || '', 2048)
+    const variantStock = entry?.stock
+    const variantSizes = parseSizes(entry?.sizes)
+    if (!color || colors.has(color.toLowerCase()) || !/^#[a-f0-9]{6}$/i.test(hex) ||
+        variantSizes === null || !Number.isInteger(variantStock) || variantStock < 0 || variantStock > 1000000 ||
+        !validImage(variantImage) || (entry.id && (!isId(entry.id) || variantIds.has(entry.id)))) return null
+    colors.add(color.toLowerCase())
+    if (entry.id) variantIds.add(entry.id)
+    variants.push({ ...(entry.id ? { _id: entry.id } : {}), color, hex,
+      stock: variantSizes.length ? variantSizes.reduce((sum, size) => sum + size.stock, 0) : variantStock,
+      image: variantImage, sizes: variantSizes })
   }
-  return { name, category, price, stock, image, badge }
+  if (variants.length && sizes.length) return null
+  if (variants.length) stock = variants.reduce((sum, variant) => sum + variant.stock, 0)
+  else if (sizes.length) stock = sizes.reduce((sum, size) => sum + size.stock, 0)
+  if (stock > 1000000) return null
+  return { name, brand, description, sku, category, price, stock, image, badge, variants, sizes }
 }
 
 router.post('/admin/products', requireAdmin, writeLimit, async (request, response) => {
@@ -167,18 +218,31 @@ router.post('/checkout/demo', requireUser, writeLimit, async (request, response)
   const existing = await Order.findOne({ userId: request.user._id, checkoutKey })
   if (existing) return response.json({ order: orderView(existing) })
   const ids = new Set()
+  const selections = new Set()
   for (const item of items) {
-    if (!isId(item?.id) || ids.has(item.id) || !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 99) {
+    const selection = `${item?.id}:${item?.variantId || ''}:${item?.size || ''}`
+    if (!isId(item?.id) || (item.variantId && !isId(item.variantId)) || selections.has(selection) ||
+        (item.size !== undefined && (typeof item.size !== 'string' || item.size.length > 30)) ||
+        !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 99) {
       return fail(response, 400, 'Invalid bag items.')
     }
+    selections.add(selection)
     ids.add(item.id)
   }
   const products = await Product.find({ _id: { $in: [...ids] } }).lean()
   const lines = []
   for (const item of items) {
     const product = products.find((entry) => String(entry._id) === item.id)
-    if (!product || !Number.isInteger(product.stock) || product.stock < item.quantity) return fail(response, 409, 'A product is unavailable or has insufficient stock.')
-    lines.push({ productId: item.id, name: product.name, price: product.price, quantity: item.quantity })
+    const variant = product?.variants?.find((entry) => String(entry._id) === item.variantId)
+    const sizes = variant ? variant.sizes : product?.sizes
+    const size = sizes?.find((entry) => entry.size === item.size)
+    const stock = sizes?.length ? size?.stock : variant ? variant.stock : product?.stock
+    if (!product || (product.variants?.length ? !variant : Boolean(item.variantId)) ||
+        (sizes?.length ? !size : Boolean(item.size)) ||
+        !Number.isInteger(stock) || stock < item.quantity) return fail(response, 409, 'A product or color is unavailable or has insufficient stock.')
+    lines.push({ productId: item.id, variantId: variant ? String(variant._id) : undefined,
+      color: variant?.color, size: size?.size, brand: product.brand, sku: product.sku,
+      name: product.name, price: product.price, quantity: item.quantity })
   }
   const total = Math.round(lines.reduce((sum, line) => sum + Math.round(line.price * 100) * line.quantity, 0)) / 100
   try {

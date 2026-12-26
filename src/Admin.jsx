@@ -23,19 +23,50 @@ function Status({ value }) {
   return <span className={`admin-status status-${value.toLowerCase()}`}>{value}</span>
 }
 
+function SizeFields({ sizes, onChange }) {
+  const update = (index, key, value) => onChange(sizes.map((entry, i) => i === index ? { ...entry, [key]: value } : entry))
+  return <div className="admin-size-fields">
+    <div className="admin-field-heading"><b>Sizes and stock</b><button type="button" className="admin-secondary" disabled={sizes.length >= 30}
+      onClick={() => onChange([...sizes, { size: '', stock: 0 }])}><Plus size={15} /> Add size</button></div>
+    {sizes.map((entry, index) => <div className="admin-size-row" key={index}>
+      <input required maxLength={30} aria-label="Size" placeholder="e.g. EU 42, M, One size" value={entry.size} onChange={(event) => update(index, 'size', event.target.value)} />
+      <input required type="number" min="0" max="1000000" step="1" aria-label="Size stock" value={entry.stock} onChange={(event) => update(index, 'stock', event.target.value)} />
+      <button type="button" className="admin-icon" aria-label="Remove size" onClick={() => onChange(sizes.filter((_, i) => i !== index))}><Trash2 size={16} /></button>
+    </div>)}
+  </div>
+}
+
 function ProductForm({ product, onSave, onClose }) {
-  const [form, setForm] = useState(product ? { ...product, stock: product.stock ?? 0 } : { name: '', category: 'Shoes', price: '', stock: '', image: '' })
+  const [form, setForm] = useState(product
+    ? { ...product, stock: product.stock ?? 0, sizes: product.sizes || [], variants: product.variants || [] }
+    : { name: '', brand: '', description: '', sku: '', category: 'Shoes', price: '', stock: 0, image: '', sizes: [], variants: [] })
   const [uploading, setUploading] = useState(false)
   const [imageError, setImageError] = useState('')
   const update = (key, value) => setForm((current) => ({ ...current, [key]: value }))
-  const selectImage = async (event) => {
+  const updateVariant = (index, key, value) => setForm((current) => ({
+    ...current, variants: current.variants.map((variant, i) => i === index ? { ...variant, [key]: value } : variant),
+  }))
+  const addColor = () => setForm((current) => {
+    const sizes = current.variants.length
+      ? current.variants[0].sizes.map((entry) => ({ ...entry, stock: 0 }))
+      : current.sizes
+    return { ...current, sizes: [], variants: [...current.variants, { color: '', hex: '#333333', stock: 0, image: '', sizes }] }
+  })
+  const removeColor = (index) => setForm((current) => {
+    const variants = current.variants.filter((_, i) => i !== index)
+    const removed = current.variants[index]
+    return { ...current, variants, sizes: variants.length ? [] : removed.sizes, stock: variants.length ? current.stock : removed.stock }
+  })
+  const selectImage = async (event, index) => {
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
     setUploading(true)
     setImageError('')
     try {
-      update('image', await uploadProductImage(file))
+      const url = await uploadProductImage(file)
+      if (index === undefined) update('image', url)
+      else updateVariant(index, 'image', url)
     } catch (error) {
       setImageError(error.message)
     } finally {
@@ -45,13 +76,20 @@ function ProductForm({ product, onSave, onClose }) {
   return <form className="admin-form" onSubmit={(event) => {
     event.preventDefault()
     if (uploading) return
-    onSave({ ...form, name: form.name.trim(), price: Number(form.price), stock: Number(form.stock) })
+    const sizes = (entries) => entries.map((entry) => ({ size: entry.size.trim(), stock: Number(entry.stock) }))
+    onSave({ ...form, name: form.name.trim(), price: Number(form.price), stock: Number(form.stock),
+      sizes: sizes(form.sizes), variants: form.variants.map((variant) => ({
+        ...variant, color: variant.color.trim(), stock: Number(variant.stock), sizes: sizes(variant.sizes),
+      })) })
   }}>
     <label>Product name<input autoFocus required value={form.name} onChange={(event) => update('name', event.target.value)} /></label>
+    <label>Brand<input maxLength={100} placeholder="e.g. THEGENTS" value={form.brand || ''} onChange={(event) => update('brand', event.target.value)} /></label>
+    <label>SKU <span className="admin-muted">Optional</span><input maxLength={80} value={form.sku || ''} onChange={(event) => update('sku', event.target.value)} /></label>
+    <label>Description <span className="admin-muted">Optional</span><textarea maxLength={3000} rows={3} value={form.description || ''} onChange={(event) => update('description', event.target.value)} /></label>
     <label>Category<select value={form.category} onChange={(event) => update('category', event.target.value)}>{categories.map((category) => <option key={category}>{category}</option>)}</select></label>
     <div className="admin-form-row">
       <label>Price (USD)<input required type="number" min="0" step="0.01" value={form.price} onChange={(event) => update('price', event.target.value)} /></label>
-      <label>Stock<input required type="number" min="0" step="1" value={form.stock} onChange={(event) => update('stock', event.target.value)} /></label>
+      {!form.variants.length && !form.sizes.length && <label>Stock<input required type="number" min="0" step="1" value={form.stock} onChange={(event) => update('stock', event.target.value)} /></label>}
     </div>
     <label>Upload product image<input type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading} onChange={selectImage} /></label>
     <small className="admin-muted" role="status">{uploading ? 'Uploading image…' : 'JPEG, PNG or WebP, up to 5 MB.'}</small>
@@ -61,6 +99,21 @@ function ProductForm({ product, onSave, onClose }) {
     <label>Or use an image URL <span className="admin-muted">Optional</span><input type="url" disabled={uploading}
       placeholder="https://..." value={form.image?.startsWith('/api/images/') ? '' : form.image || ''}
       onChange={(event) => update('image', event.target.value)} /></label>
+    {!form.variants.length && <SizeFields sizes={form.sizes} onChange={(sizes) => update('sizes', sizes)} />}
+    <div className="admin-field-heading"><b>Color options</b><button type="button" className="admin-secondary" disabled={uploading || form.variants.length >= 20} onClick={addColor}><Plus size={15} /> Add color</button></div>
+    {form.variants.map((variant, index) => <fieldset className="admin-variant" key={variant.id || index}>
+      <legend>Color {index + 1}</legend>
+      <label>Color name<input required maxLength={60} value={variant.color} placeholder="e.g. Navy" onChange={(event) => updateVariant(index, 'color', event.target.value)} /></label>
+      <div className="admin-form-row"><label>Swatch color<input type="color" value={variant.hex} onChange={(event) => updateVariant(index, 'hex', event.target.value)} /></label>
+        {!variant.sizes.length && <label>Stock<input required type="number" min="0" max="1000000" step="1" value={variant.stock} onChange={(event) => updateVariant(index, 'stock', event.target.value)} /></label>}</div>
+      <label>Color image<input type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading} onChange={(event) => selectImage(event, index)} /></label>
+      {variant.image && <div className="admin-image-preview"><img src={variant.image} alt={`${variant.color || 'Color'} preview`} />
+        <button type="button" className="admin-secondary" disabled={uploading} onClick={() => updateVariant(index, 'image', '')}>Remove image</button></div>}
+      <label>Image URL <span className="admin-muted">Optional</span><input type="url" disabled={uploading} placeholder="https://..."
+        value={variant.image?.startsWith('/api/images/') ? '' : variant.image || ''} onChange={(event) => updateVariant(index, 'image', event.target.value)} /></label>
+      <SizeFields sizes={variant.sizes || []} onChange={(sizes) => updateVariant(index, 'sizes', sizes)} />
+      <button type="button" className="admin-secondary" disabled={uploading} onClick={() => removeColor(index)}>Remove color</button>
+    </fieldset>)}
     <div className="admin-modal-actions"><button type="button" className="admin-secondary" onClick={onClose}>Cancel</button><button className="admin-primary" disabled={uploading}>Save product</button></div>
   </form>
 }
@@ -159,7 +212,9 @@ function AdminWorkspace({ logout }) {
     const editing = modal?.product
     mutate(() => api(editing ? `/admin/products/${editing.id}` : '/admin/products', {
       method: editing ? 'PATCH' : 'POST',
-      body: { name: product.name, category: product.category, price: product.price, stock: product.stock, image: product.image || '', badge: product.badge || '' },
+      body: { name: product.name, brand: product.brand || '', description: product.description || '', sku: product.sku || '',
+        category: product.category, price: product.price, stock: product.stock, image: product.image || '', badge: product.badge || '',
+        sizes: product.sizes, variants: product.variants },
     }), editing ? 'Product updated' : 'Product added')
   }
   const removeProduct = (product) => {
@@ -240,7 +295,7 @@ function AdminWorkspace({ logout }) {
       {modal.type === 'product' && <ProductForm key={modal.product?.id || 'new'} product={modal.product} onSave={saveProduct} onClose={() => setModal(null)} />}
       {modal.type === 'remove' && <><p>Remove {modal.product.name} from the catalog?</p><div className="admin-modal-actions"><button className="admin-secondary" onClick={() => setModal(null)}>Cancel</button><button className="admin-danger" onClick={() => removeProduct(modal.product)}>Remove</button></div></>}
       {selectedOrder && <div className="admin-order-detail"><p><b>Customer</b> {customers[selectedOrder.customerId]?.name || selectedOrder.customerName}</p><p><b>Date</b> {dateLabel(selectedOrder.createdAt)}</p><p><b>Payment</b> <Status value={selectedOrder.payment} /></p>
-        <div className="admin-detail-items">{selectedOrder.items.map((item) => <div key={item.productId}><span>{item.name} × {item.quantity}</span><b>{money(item.price * item.quantity)}</b></div>)}</div>
+          <div className="admin-detail-items">{selectedOrder.items.map((item, index) => <div key={`${item.productId}-${index}`}><span>{item.name}{item.color ? ` · ${item.color}` : ''}{item.size ? ` · ${item.size}` : ''} × {item.quantity}</span><b>{money(item.price * item.quantity)}</b></div>)}</div>
         <p><b>Total</b> {money(selectedOrder.total)}</p><label>Order status<select value={selectedOrder.status} onChange={(event) => updateStatus(selectedOrder.id, event.target.value)}>{orderStatuses.map((status) => <option key={status}>{status}</option>)}</select></label>
       </div>}
     </section></div>}

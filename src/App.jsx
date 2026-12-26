@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import AccountPanel from './AccountPanel.jsx'
 import { currency, useSession } from './api.js'
+import { selectProduct } from './productOptions.js'
 import './App.css'
 
 const formatPrice = currency
@@ -39,6 +40,7 @@ function App() {
   const [liked, setLiked] = useState(() => readStored('thegents-saved'))
   const [loading, setLoading] = useState(true)
   const [addedId, setAddedId] = useState(null)
+  const [options, setOptions] = useState({})
   const [email, setEmail] = useState('')
   const [newsletterStatus, setNewsletterStatus] = useState('')
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0)
@@ -76,8 +78,9 @@ function App() {
         setProducts(catalog)
         setCart((current) => current.flatMap((item) => {
           const product = catalog.find((entry) => String(entry.id) === String(item.id))
-          return product && Number.isInteger(item.quantity) && item.quantity > 0
-            ? [{ ...product, quantity: Math.min(99, product.stock ?? 0, item.quantity) }].filter((entry) => entry.quantity > 0) : []
+          const selected = product && selectProduct(product, item, true)
+          return selected && Number.isInteger(item.quantity) && item.quantity > 0
+            ? [{ ...selected, quantity: Math.min(99, selected.stock ?? 0, item.quantity) }].filter((entry) => entry.quantity > 0) : []
         }))
       } catch (error) {
         if (error.name !== 'AbortError') setProductError(error.message)
@@ -109,7 +112,7 @@ function App() {
     () =>
       products.filter((product) => {
         const matchesCategory = category === 'All' || product.category === category
-        const matchesQuery = `${product.name} ${product.category}`.toLowerCase().includes(query.trim().toLowerCase())
+        const matchesQuery = `${product.name} ${product.category} ${product.brand || ''} ${product.sku || ''}`.toLowerCase().includes(query.trim().toLowerCase())
         return matchesCategory && matchesQuery
       }),
     [category, query, products],
@@ -117,11 +120,11 @@ function App() {
 
   const addToCart = (product) => {
     if (!product.stock) return
-    setAddedId(product.id)
+    setAddedId(product.cartKey)
     setCart((current) => {
-      const existing = current.find((item) => item.id === product.id)
+      const existing = current.find((item) => item.cartKey === product.cartKey)
       return existing
-        ? current.map((item) => item.id === product.id ? { ...item, quantity: Math.min(99, product.stock, item.quantity + 1) } : item)
+        ? current.map((item) => item.cartKey === product.cartKey ? { ...item, quantity: Math.min(99, product.stock, item.quantity + 1) } : item)
         : [...current, { ...product, quantity: 1 }]
     })
     window.setTimeout(() => setAddedId(null), 1100)
@@ -129,7 +132,7 @@ function App() {
 
   const changeQuantity = (id, amount) => {
     setCart((current) => current
-      .map((item) => item.id === id ? { ...item, quantity: Math.min(99, item.stock, item.quantity + amount) } : item)
+      .map((item) => item.cartKey === id ? { ...item, quantity: Math.min(99, item.stock, item.quantity + amount) } : item)
       .filter((item) => item.quantity > 0))
   }
 
@@ -250,25 +253,41 @@ function App() {
             </div>
           ) : (
             <div className="product-grid">
-              {filtered.map((product) => (
-                <article className="product-card" key={product.id}>
+              {filtered.map((product) => {
+                const selected = selectProduct(product, options[product.id])
+                const variant = product.variants?.find((entry) => entry.id === selected.variantId)
+                const sizes = (variant ? variant.sizes : product.sizes) || []
+                return <article className="product-card" id={`product-${product.id}`} key={product.id}>
                   <div className="product-image">
                     {product.badge && <span className="badge">{product.badge}</span>}
                     <button className={`heart ${liked.includes(product.id) ? 'liked' : ''}`} onClick={() => toggleLike(product.id)} aria-label={`Save ${product.name}`} aria-pressed={liked.includes(product.id)}>
                       <Heart size={20} fill={liked.includes(product.id) ? 'currentColor' : 'none'} />
                     </button>
-              {product.image && <img src={product.image} alt={product.name} loading="lazy" />}
-                    <button disabled={!product.stock} className={`gooey-add ${addedId === product.id ? 'success' : ''}`} onClick={() => addToCart(product)} aria-label={`Add ${product.name} to bag`}>
-                      <span>{addedId === product.id ? <Check size={19} /> : '+'}</span>
-                      <b>{addedId === product.id ? 'Added' : 'Add to bag'}</b>
+                    {selected.image && <img src={selected.image} alt={`${product.name}${selected.color ? ` in ${selected.color}` : ''}`} loading="lazy" />}
+                    <button disabled={!selected.stock} className={`gooey-add ${addedId === selected.cartKey ? 'success' : ''}`} onClick={() => addToCart(selected)} aria-label={`Add ${product.name} to bag`}>
+                      <span>{addedId === selected.cartKey ? <Check size={19} /> : '+'}</span>
+                      <b>{addedId === selected.cartKey ? 'Added' : 'Add to bag'}</b>
                     </button>
                   </div>
                   <div className="product-meta">
-                    <div><h3>{product.name}</h3><p>{product.category}{!product.stock ? ' · Out of stock' : ''}</p></div>
+                    <div><h3>{product.name}</h3><p>{product.brand || product.category}{!selected.stock ? ' · Out of stock' : ''}</p></div>
                     <strong>{formatPrice(product.price)}</strong>
                   </div>
+                  {Boolean(product.variants?.length) && <div className="product-options">
+                    <span>Color · {selected.color}</span><div className="color-swatches">{product.variants.map((entry) => <button key={entry.id}
+                      className={selected.variantId === entry.id ? 'selected' : ''} style={{ backgroundColor: entry.hex }}
+                      aria-label={entry.color} aria-pressed={selected.variantId === entry.id}
+                      onClick={() => setOptions((current) => ({ ...current, [product.id]: { variantId: entry.id } }))} />)}</div>
+                  </div>}
+                  {Boolean(sizes.length) && <div className="product-options"><span>Size · {selected.size}</span>
+                    <div className="size-options">{sizes.map((entry) => <button key={entry.size} disabled={!entry.stock}
+                      aria-pressed={selected.size === entry.size} onClick={() => setOptions((current) => ({
+                        ...current, [product.id]: { variantId: selected.variantId, size: entry.size },
+                      }))}>{entry.size}</button>)}</div></div>}
+                  {(product.description || product.sku) && <details className="product-description"><summary>Details</summary>
+                    {product.description && <p>{product.description}</p>}{product.sku && <p>SKU {product.sku}</p>}</details>}
                 </article>
-              ))}
+              })}
               {!filtered.length && <p>{products.length ? 'No pieces match your search. Try another category or search term.' : 'The collection is coming soon.'}</p>}
             </div>
           )}
@@ -312,9 +331,10 @@ function App() {
             <button className="icon-button" autoFocus onClick={() => setPanel(null)} aria-label="Close panel"><X size={22} /></button>
           </div>
           {panel === 'bag' && <>
-            {cart.length ? cart.map((item) => <div className="panel-item" key={item.id}>
-              <img src={item.image} alt="" /><div><strong>{item.name}</strong><p>{formatPrice(item.price)}</p>
-                <div className="quantity"><button onClick={() => changeQuantity(item.id, -1)} aria-label={`Decrease quantity of ${item.name}`}>−</button><span>{item.quantity}</span><button onClick={() => changeQuantity(item.id, 1)} aria-label={`Increase quantity of ${item.name}`}>+</button></div>
+            {cart.length ? cart.map((item) => <div className="panel-item" key={item.cartKey || item.id}>
+              {item.image && <img src={item.image} alt="" />}<div><strong>{item.name}</strong>
+                <p>{[item.color, item.size].filter(Boolean).join(' · ')}</p><p>{formatPrice(item.price)}</p>
+                <div className="quantity"><button onClick={() => changeQuantity(item.cartKey, -1)} aria-label={`Decrease quantity of ${item.name}`}>−</button><span>{item.quantity}</span><button onClick={() => changeQuantity(item.cartKey, 1)} aria-label={`Increase quantity of ${item.name}`}>+</button></div>
               </div>
             </div>) : <p>Your bag is empty.</p>}
             {cart.length > 0 && <><div className="panel-total"><strong>Subtotal</strong><strong>{formatPrice(subtotal)}</strong></div>
@@ -323,7 +343,10 @@ function App() {
           </>}
           {panel === 'saved' && <>
             {products.filter((item) => liked.includes(item.id)).length ? products.filter((item) => liked.includes(item.id)).map((item) => <div className="panel-item" key={item.id}>
-              {item.image && <img src={item.image} alt="" />}<div><strong>{item.name}</strong><p>{formatPrice(item.price)}</p><button className="plain-action" onClick={() => addToCart(item)}>Add to bag</button> · <button className="plain-action" onClick={() => toggleLike(item.id)}>Remove</button></div>
+                {item.image && <img src={item.image} alt="" />}<div><strong>{item.name}</strong><p>{formatPrice(item.price)}</p><button className="plain-action" onClick={() => {
+                  setPanel(null); shopCategory(item.category)
+                  document.getElementById(`product-${item.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                }}>Choose options</button> · <button className="plain-action" onClick={() => toggleLike(item.id)}>Remove</button></div>
             </div>) : <p>No saved pieces yet.</p>}
           </>}
           {panel === 'journal' && <div className="panel-copy"><p>Travelling light starts with pieces that work together. Choose a versatile outer layer, comfortable shoes and a carryall that fits your day.</p><p>Keep the palette simple and leave room to move. A considered wardrobe makes the unexpected easier to meet.</p></div>}
