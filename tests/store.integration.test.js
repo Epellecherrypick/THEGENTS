@@ -61,8 +61,17 @@ test('accounts, admin catalog and demo orders with an isolated MongoDB database'
   assert.equal((await request('/auth/login', { method: 'POST', body: { email: 'customer@example.test', password: 'incorrect' } })).status, 401)
   const admin = await request('/auth/login', { method: 'POST', body: { email: 'admin@example.test', password: adminPassword } })
   assert.equal(admin.status, 200)
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/a9sAAAAASUVORK5CYII=', 'base64')
+  const upload = await fetch(`http://127.0.0.1:${port}/api/admin/images`, {
+    method: 'POST', headers: { origin, cookie: admin.cookie, 'content-type': 'image/png' }, body: png,
+  })
+  assert.equal(upload.status, 201)
+  const { url: image } = await upload.json()
+  const imageResponse = await fetch(`http://127.0.0.1:${port}${image}`)
+  assert.equal(imageResponse.headers.get('content-type'), 'image/png')
+  assert.deepEqual(Buffer.from(await imageResponse.arrayBuffer()), png)
   const product = await request('/admin/products', {
-    method: 'POST', cookie: admin.cookie, body: { name: 'Test Coat', category: 'Clothing', price: 19.99, stock: 5, image: '' },
+    method: 'POST', cookie: admin.cookie, body: { name: 'Test Coat', category: 'Clothing', price: 19.99, stock: 5, image },
   })
   assert.equal(product.status, 201)
   const id = product.data.product.id

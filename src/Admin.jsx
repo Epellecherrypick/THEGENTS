@@ -5,7 +5,7 @@ import {
 } from 'lucide-react'
 import { categories, dateLabel, dayKey, money, orderStatuses } from './adminData.js'
 import AccountPanel from './AccountPanel.jsx'
-import { api, useSession } from './api.js'
+import { api, uploadProductImage, useSession } from './api.js'
 import './Admin.css'
 
 const pages = [
@@ -25,9 +25,26 @@ function Status({ value }) {
 
 function ProductForm({ product, onSave, onClose }) {
   const [form, setForm] = useState(product ? { ...product, stock: product.stock ?? 0 } : { name: '', category: 'Shoes', price: '', stock: '', image: '' })
+  const [uploading, setUploading] = useState(false)
+  const [imageError, setImageError] = useState('')
   const update = (key, value) => setForm((current) => ({ ...current, [key]: value }))
+  const selectImage = async (event) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    setUploading(true)
+    setImageError('')
+    try {
+      update('image', await uploadProductImage(file))
+    } catch (error) {
+      setImageError(error.message)
+    } finally {
+      setUploading(false)
+    }
+  }
   return <form className="admin-form" onSubmit={(event) => {
     event.preventDefault()
+    if (uploading) return
     onSave({ ...form, name: form.name.trim(), price: Number(form.price), stock: Number(form.stock) })
   }}>
     <label>Product name<input autoFocus required value={form.name} onChange={(event) => update('name', event.target.value)} /></label>
@@ -36,8 +53,15 @@ function ProductForm({ product, onSave, onClose }) {
       <label>Price (USD)<input required type="number" min="0" step="0.01" value={form.price} onChange={(event) => update('price', event.target.value)} /></label>
       <label>Stock<input required type="number" min="0" step="1" value={form.stock} onChange={(event) => update('stock', event.target.value)} /></label>
     </div>
-    <label>Image URL <span className="admin-muted">Optional</span><input type="url" value={form.image || ''} onChange={(event) => update('image', event.target.value)} /></label>
-    <div className="admin-modal-actions"><button type="button" className="admin-secondary" onClick={onClose}>Cancel</button><button className="admin-primary">Save product</button></div>
+    <label>Upload product image<input type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading} onChange={selectImage} /></label>
+    <small className="admin-muted" role="status">{uploading ? 'Uploading image…' : 'JPEG, PNG or WebP, up to 5 MB.'}</small>
+    {imageError && <p role="alert" className="admin-image-error">{imageError}</p>}
+    {form.image && <div className="admin-image-preview">{/^(https:\/\/|\/api\/images\/)/i.test(form.image) && <img src={form.image} alt="Product preview" />}
+      <button type="button" className="admin-secondary" disabled={uploading} onClick={() => update('image', '')}>Remove image</button></div>}
+    <label>Or use an image URL <span className="admin-muted">Optional</span><input type="url" disabled={uploading}
+      placeholder="https://..." value={form.image?.startsWith('/api/images/') ? '' : form.image || ''}
+      onChange={(event) => update('image', event.target.value)} /></label>
+    <div className="admin-modal-actions"><button type="button" className="admin-secondary" onClick={onClose}>Cancel</button><button className="admin-primary" disabled={uploading}>Save product</button></div>
   </form>
 }
 

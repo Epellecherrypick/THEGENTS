@@ -1,5 +1,6 @@
 import express from 'express'
-import { Order, Product, Subscriber, User } from './models.js'
+import { ImageAsset, Order, Product, Subscriber, User } from './models.js'
+import { imageType, maxImageBytes } from './image-validation.js'
 import {
   createSession, endSession, hashPassword, normalizeEmail, publicUser, readSession,
   requireAdmin, requireUser, validEmail, validPassword, verifyPassword,
@@ -55,7 +56,26 @@ router.use((request, response, next) => {
   if (!allowed) return fail(response, 403, 'Request origin is not allowed.')
   next()
 })
+router.get('/images/:id', async (request, response) => {
+  if (!isId(request.params.id)) return fail(response, 404, 'Image not found.')
+  const image = await ImageAsset.findById(request.params.id).select('+bytes')
+  if (!image) return fail(response, 404, 'Image not found.')
+  response.set('Cache-Control', 'public, max-age=31536000, immutable')
+  response.type(image.contentType).send(image.bytes)
+})
+
 router.use(readSession)
+
+router.post('/admin/images', requireAdmin, writeLimit,
+  express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: maxImageBytes }),
+  async (request, response) => {
+    const contentType = imageType(request.body)
+    if (!contentType || contentType !== request.get('content-type')?.split(';')[0].trim().toLowerCase()) {
+      return fail(response, 400, 'Choose a JPEG, PNG or WebP image up to 5 MB.')
+    }
+    const image = await ImageAsset.create({ contentType, bytes: request.body })
+    response.status(201).json({ url: `/api/images/${image._id}` })
+  })
 
 router.post('/auth/register', authLimit, async (request, response) => {
   const name = cleanText(request.body?.name, 120)
@@ -114,7 +134,7 @@ function productInput(body) {
   if (!name || !categories.includes(category) || typeof price !== 'number' || !Number.isFinite(price) ||
       price < 0 || price > 1000000 || Math.abs(Math.round(price * 100) - price * 100) > 0.000001 ||
       !Number.isInteger(stock) || stock < 0 || stock > 1000000) return null
-  if (image) {
+  if (image && !/^\/api\/images\/[a-f0-9]{24}$/i.test(image)) {
     try { if (new URL(image).protocol !== 'https:') return null } catch { return null }
   }
   return { name, category, price, stock, image, badge }

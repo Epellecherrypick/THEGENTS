@@ -26,6 +26,11 @@ export const Product = model('Product', new Schema({
   badge: { type: String, maxlength: 40 },
 }, timestamps))
 
+export const ImageAsset = model('ImageAsset', new Schema({
+  contentType: { type: String, required: true, enum: ['image/jpeg', 'image/png', 'image/webp'] },
+  bytes: { type: Buffer, required: true, select: false },
+}, timestamps))
+
 export const Order = model('Order', new Schema({
   userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
   customerName: { type: String, required: true },

@@ -24,6 +24,7 @@ Create products from the admin workspace. To populate an **empty** database with
 
 - Customer registration, sign-in, sign-out, profile editing and order history.
 - Admin-only product creation, editing and removal, account listings, order status updates and aggregate demo-order summaries.
+- Product images can be uploaded from the admin product form as JPEG, PNG or WebP files up to 5 MB. Uploads are stored in MongoDB and served by the storefront.
 - Storefront search, category filters, saved items, bag and newsletter subscriptions.
 - Signed-in demo checkout records an order in MongoDB using current server-side prices and checks stock. Retrying the same checkout does not create another order.
 
