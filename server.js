@@ -8,6 +8,10 @@ import { bootstrapAdmin } from './api/auth.js'
 import { Order, Session, Subscriber, User } from './api/models.js'
 import { defaultProducts } from './src/catalog.js'
 
+if (!process.env.SITE_URL && process.env.RENDER_EXTERNAL_URL) {
+  process.env.SITE_URL = process.env.RENDER_EXTERNAL_URL
+}
+
 const app = express()
 const production = process.env.NODE_ENV === 'production'
 const demo = process.env.DEMO_MODE === 'true'

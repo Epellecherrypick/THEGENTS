@@ -3,14 +3,15 @@ import { defineConfig, loadEnv } from 'vite'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
+  const siteUrl = env.SITE_URL || env.RENDER_EXTERNAL_URL
   return {
     plugins: [
       react(),
       {
         name: 'site-metadata',
         transformIndexHtml() {
-          if (!env.SITE_URL) return
-          const site = new URL(env.SITE_URL)
+          if (!siteUrl) return
+          const site = new URL(siteUrl)
           const url = site.origin + '/'
           const image = new URL('og-preview.svg', url).href
           return [

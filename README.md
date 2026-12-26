@@ -48,6 +48,8 @@ Set these environment variables in the hosting service.
 
 Vite public variables and `SITE_URL` must be set **before building**. The production session cookie requires HTTPS. Configure TLS at the hosting edge and route traffic to the Node process.
 
+On Render, THEGENTS automatically uses `RENDER_EXTERNAL_URL` when `SITE_URL` is unset. Set `SITE_URL` explicitly only if you want to use a custom domain or another hosting provider.
+
 ```sh
 npm ci
 npm run build

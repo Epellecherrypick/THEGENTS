@@ -11,7 +11,7 @@ check('Admin email configured', validEmail(normalizeEmail(process.env.ADMIN_EMAI
 check('Admin password has 12–128 characters', validPassword(process.env.ADMIN_PASSWORD))
 check('Demo-only server mode disabled', process.env.DEMO_MODE !== 'true')
 let site
-try { site = new URL(process.env.SITE_URL) } catch { /* Report the missing configuration below. */ }
+try { site = new URL(process.env.SITE_URL || process.env.RENDER_EXTERNAL_URL) } catch { /* Report the missing configuration below. */ }
 check('Public HTTPS site origin configured', site?.protocol === 'https:' && site.pathname === '/' && !site.search && !site.hash)
 for (const key of ['VITE_SUPPORT_EMAIL', 'VITE_DELIVERY_INFO', 'VITE_RETURNS_INFO']) {
   check(`${key} configured`, Boolean(process.env[key]?.trim()))
