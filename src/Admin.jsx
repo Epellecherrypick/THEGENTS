@@ -229,7 +229,7 @@ function AdminWorkspace({ logout }) {
     <thead><tr><th>Order</th><th>Customer</th><th>Date</th><th>{purchaseView ? 'Payment' : 'Status'}</th><th className="admin-right">Total</th><th><span className="admin-sr">Details</span></th></tr></thead>
     <tbody>{orders.map((order) => <tr key={order.id}>
       <td className="admin-strong">{order.id}</td><td>{customers[order.customerId]?.name || order.customerName}</td>
-      <td className="admin-muted">{dateLabel(order.createdAt)}</td><td><Status value={purchaseView ? order.payment : order.status} /></td>
+      <td className="admin-muted">{dateLabel(order.createdAt)}</td><td><Status value={purchaseView ? order.paymentState : order.status} /></td>
       <td className="admin-right admin-strong">{money(order.total)}</td>
       <td><button className="admin-icon" aria-label={`View order ${order.id}`} onClick={() => setModal({ type: 'order', id: order.id })}><ArrowRight size={17} /></button></td>
     </tr>)}</tbody>
@@ -247,7 +247,7 @@ function AdminWorkspace({ logout }) {
       <div className="admin-topbar"><button className="admin-icon admin-menu-toggle" aria-label="Open navigation" onClick={() => setMenuOpen(true)}><Menu size={21} /></button><span>Store management</span><span className="admin-demo"><i /> Admin workspace</span></div>
       <div className="admin-content">
         <div className="admin-title"><div><p className="admin-kicker">THEGENTS / Studio</p><h1>{pages.find((item) => item.id === page)?.label}</h1>
-          <p className="admin-subtitle">{{ overview: 'A snapshot of your store activity.', products: 'Manage your product catalog.', purchases: 'Review recorded demo orders.', customers: 'Browse registered accounts.', orders: 'Track and update order progress.' }[page]}</p></div>
+          <p className="admin-subtitle">{{ overview: 'A snapshot of your store activity.', products: 'Manage your product catalog.', purchases: 'Review payment records.', customers: 'Browse registered accounts.', orders: 'Track and update order progress.' }[page]}</p></div>
           {page === 'products' && <button className="admin-primary" onClick={() => setModal({ type: 'product' })}><Plus size={18} /> Add product</button>}
         </div>
         {error && <p role="alert">{error} <button className="admin-secondary" onClick={refresh}>Refresh</button></p>}
@@ -255,14 +255,14 @@ function AdminWorkspace({ logout }) {
         {!loading && page === 'overview' && <>
           <div className="admin-stats">
             {[
-              ['Demo order value', money(revenue), 'Non-cancelled demo orders', BarChart3],
+              ['Paid order value', money(revenue), 'Confirmed Paystack payments', BarChart3],
               ['Orders', String(data.counts?.orders ?? 0), 'All recorded orders', ShoppingBag],
               ['Customers', String(data.counts?.customers ?? 0), 'Registered accounts', Users],
-              ['Average order', money(orderValueCount ? revenue / orderValueCount : 0), 'Non-cancelled demo orders', CreditCard],
+              ['Average paid order', money(orderValueCount ? revenue / orderValueCount : 0), 'Confirmed Paystack payments', CreditCard],
             ].map(([label, value, hint, Icon]) => <div className="admin-stat" key={label}><div className="admin-stat-label">{label}<Icon size={19} /></div><strong>{value}</strong><small>{hint}</small></div>)}
           </div>
           <section className="admin-card">
-            <div className="admin-card-heading"><div><h2>Order overview</h2><p>Demo order value over the last 7 days</p></div><span className="admin-chip">Last 7 days</span></div>
+            <div className="admin-card-heading"><div><h2>Order overview</h2><p>Paid order value over the last 7 days</p></div><span className="admin-chip">Last 7 days</span></div>
             <div className="admin-chart" role="img" aria-label={days.map((day) => `${day.label}: ${money(day.total)}`).join(', ')}>
               {days.map((day) => <div className="admin-chart-column" key={day.key}><span>{money(day.total).replace('.00', '')}</span><div className="admin-bar-track"><div style={{ height: `${day.total / maxDay * 100}%` }} /></div><b>{day.label}</b></div>)}
             </div>
@@ -296,7 +296,15 @@ function AdminWorkspace({ logout }) {
       {modal.type === 'remove' && <><p>Remove {modal.product.name} from the catalog?</p><div className="admin-modal-actions"><button className="admin-secondary" onClick={() => setModal(null)}>Cancel</button><button className="admin-danger" onClick={() => removeProduct(modal.product)}>Remove</button></div></>}
       {selectedOrder && <div className="admin-order-detail"><p><b>Customer</b> {customers[selectedOrder.customerId]?.name || selectedOrder.customerName}</p><p><b>Date</b> {dateLabel(selectedOrder.createdAt)}</p><p><b>Payment</b> <Status value={selectedOrder.payment} /></p>
           <div className="admin-detail-items">{selectedOrder.items.map((item, index) => <div key={`${item.productId}-${index}`}><span>{item.name}{item.color ? ` · ${item.color}` : ''}{item.size ? ` · ${item.size}` : ''} × {item.quantity}</span><b>{money(item.price * item.quantity)}</b></div>)}</div>
-        <p><b>Total</b> {money(selectedOrder.total)}</p><label>Order status<select value={selectedOrder.status} onChange={(event) => updateStatus(selectedOrder.id, event.target.value)}>{orderStatuses.map((status) => <option key={status}>{status}</option>)}</select></label>
+        <p><b>Payment state</b> {selectedOrder.paymentState}</p>
+        {selectedOrder.shipping?.address && <p><b>Delivery</b> {[selectedOrder.shipping.address, selectedOrder.shipping.city,
+          selectedOrder.shipping.state, selectedOrder.shipping.country, selectedOrder.shipping.phone].join(', ')}</p>}
+        <p><b>Total</b> {money(selectedOrder.total)}</p>
+        {selectedOrder.paymentState === 'Review' && <button className="admin-secondary" onClick={() => mutate(
+          () => api(`/admin/orders/${selectedOrder.id}/review`, { method: 'POST', body: {} }), 'Inventory check completed',
+        )}>Retry inventory check</button>}
+        <label>Order status<select disabled={selectedOrder.paymentState !== 'Paid'} value={selectedOrder.status} onChange={(event) => updateStatus(selectedOrder.id, event.target.value)}>{orderStatuses.map((status) => <option key={status}>{status}</option>)}</select></label>
+        {selectedOrder.paymentState === 'Paid' && <small>Changing status does not issue a refund or restock items.</small>}
       </div>}
     </section></div>}
   </div>

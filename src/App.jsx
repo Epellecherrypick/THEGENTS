@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ArrowRight,
   Check,
@@ -53,9 +53,11 @@ function App() {
   const [category, setCategory] = useState('All')
   const [query, setQuery] = useState('')
   const [cart, setCart] = useState(() => readStored('thegents-cart'))
+  const completeOrder = useCallback(() => setCart([]), [])
   const [panel, setPanel] = useState(null)
   const [detailId, setDetailId] = useState(null)
   const [demoMode, setDemoMode] = useState(null)
+  const [paymentReference, setPaymentReference] = useState(() => new URLSearchParams(window.location.search).get('payment'))
   const [menuOpen, setMenuOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [liked, setLiked] = useState(() => readStored('thegents-saved'))
@@ -66,6 +68,7 @@ function App() {
   const [newsletterStatus, setNewsletterStatus] = useState('')
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0)
   const subtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0)
+  const activeAccountMode = paymentReference && !checking ? (user ? 'payment' : 'account') : demoMode
   const detailProduct = products.find((product) => product.id === detailId)
   const detailSelection = detailProduct && selectProduct(detailProduct, options[detailProduct.id])
   const openProduct = (id) => {
@@ -368,7 +371,7 @@ function App() {
               </div>
             </div>) : <p>Your bag is empty.</p>}
             {cart.length > 0 && <><div className="panel-total"><strong>Subtotal</strong><strong>{formatPrice(subtotal)}</strong></div>
-              <button className="panel-action" onClick={() => { setPanel(null); setDemoMode('checkout') }}>Demo checkout</button></>}
+              <button className="panel-action" onClick={() => { setPanel(null); setDemoMode('checkout') }}>Checkout</button></>}
             <button className="panel-action" onClick={() => { setPanel(null); shopCategory('All') }}>Continue shopping</button>
           </>}
           {panel === 'saved' && <>
@@ -387,7 +390,15 @@ function App() {
             : 'Customer support details will be available when the store launches.'}</p>}
         </section>
       </div>}
-      {demoMode && <AccountPanel initialMode={demoMode} user={user} setUser={setUser} logout={logout} cart={cart} onClose={() => setDemoMode(null)} onComplete={() => setCart([])} />}
+      {activeAccountMode && <AccountPanel key={activeAccountMode} initialMode={activeAccountMode} paymentReference={paymentReference} user={user} setUser={setUser} logout={logout} cart={cart} onClose={() => {
+        setDemoMode(null)
+        if (paymentReference) {
+          setPaymentReference(null)
+          const url = new URL(window.location.href)
+          url.searchParams.delete('payment')
+          window.history.replaceState({}, '', url)
+        }
+      }} onComplete={completeOrder} />}
     </div>
   )
 }

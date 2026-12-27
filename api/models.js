@@ -8,8 +8,18 @@ export const User = model('User', new Schema({
   name: { type: String, required: true, maxlength: 120 },
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
   passwordHash: { type: String, required: true, select: false },
+  emailVerified: { type: Boolean, default: false },
   role: { type: String, enum: ['customer', 'admin'], default: 'customer' },
 }, timestamps))
+
+export const EmailCode = model('EmailCode', new Schema({
+  email: { type: String, required: true },
+  purpose: { type: String, enum: ['verify', 'reset'], required: true },
+  codeHash: { type: String, required: true },
+  attempts: { type: Number, default: 0 },
+  sentAt: { type: Date, required: true },
+  expiresAt: { type: Date, required: true, index: { expires: 0 } },
+}, timestamps).index({ email: 1, purpose: 1 }, { unique: true }))
 
 export const Session = model('Session', new Schema({
   tokenHash: { type: String, required: true, unique: true },
@@ -53,10 +63,14 @@ export const Order = model('Order', new Schema({
   userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
   customerName: { type: String, required: true },
   customerEmail: { type: String, required: true },
+  shipping: { address: String, city: String, state: String, country: String, phone: String },
   items: [{ productId: String, variantId: String, color: String, size: String, brand: String, sku: String, name: String, price: Number, quantity: Number }],
   total: { type: Number, required: true },
   status: { type: String, enum: ['Pending', 'Processing', 'Shipped', 'Delivered', 'Cancelled'], default: 'Pending' },
-  payment: { type: String, enum: ['Demo'], default: 'Demo' },
+  payment: { type: String, enum: ['Demo', 'Paystack'], default: 'Demo' },
+  paymentState: { type: String, enum: ['Pending', 'Paid', 'Review', 'Failed'], default: 'Pending' },
+  paymentReference: { type: String, index: { unique: true, sparse: true } },
+  authorizationUrl: { type: String, select: false },
   checkoutKey: { type: String, required: true },
 }, timestamps).index({ userId: 1, checkoutKey: 1 }, { unique: true }))
 

@@ -11,6 +11,7 @@ export async function api(path, options = {}) {
   if (!response.ok) {
     const error = new Error(data.error || 'The store service is unavailable. Please try again.')
     error.status = response.status
+    error.code = data.code
     throw error
   }
   return data

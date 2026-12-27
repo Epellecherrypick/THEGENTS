@@ -1,5 +1,7 @@
 import express from 'express'
-import { ImageAsset, Order, Product, Subscriber, User } from './models.js'
+import { ImageAsset, Order, Product, Session, Subscriber, User } from './models.js'
+import { confirmPayment, initializePayment } from './payments.js'
+import { captchaConfig, consumeEmailCode, issueEmailCode, verifyCaptcha } from './email-auth.js'
 import { imageType, maxImageBytes } from './image-validation.js'
 import {
   createSession, endSession, hashPassword, normalizeEmail, publicUser, readSession,
@@ -24,6 +26,8 @@ const orderView = (order) => ({
   id: String(order._id), customerId: String(order.userId), customerName: order.customerName,
   customerEmail: order.customerEmail, items: order.items, total: order.total,
   status: order.status, payment: order.payment, createdAt: order.createdAt,
+  shipping: order.shipping,
+  paymentState: order.payment === 'Demo' ? 'Legacy demo' : order.paymentState,
 })
 
 function limiter(limit, duration) {
@@ -73,6 +77,22 @@ router.get('/images/:id', async (request, response) => {
 
 router.use(readSession)
 
+router.get('/auth/config', (_request, response) => response.json(captchaConfig()))
+const requireCaptcha = async (request, response, next) => {
+  if (!captchaConfig().ready) return fail(response, 503, 'Authentication verification is temporarily unavailable.')
+  if (!await verifyCaptcha(request)) return fail(response, 400, 'Complete the CAPTCHA and try again.')
+  next()
+}
+
+async function sendCode(email, purpose) {
+  try { await issueEmailCode(email, purpose) } catch {
+    const error = new Error('Email service is temporarily unavailable.')
+    error.status = 503
+    error.publicMessage = error.message
+    throw error
+  }
+}
+
 router.post('/admin/images', requireAdmin, writeLimit,
   express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: maxImageBytes }),
   async (request, response) => {
@@ -84,31 +104,79 @@ router.post('/admin/images', requireAdmin, writeLimit,
     response.status(201).json({ url: `/api/images/${image._id}` })
   })
 
-router.post('/auth/register', authLimit, async (request, response) => {
+router.post('/auth/register', authLimit, requireCaptcha, async (request, response) => {
   const name = cleanText(request.body?.name, 120)
   const email = normalizeEmail(request.body?.email)
   const password = request.body?.password
   if (!name || !validEmail(email) || !validPassword(password)) return fail(response, 400, 'Provide a name, valid email and a password of 12–128 characters.')
-  if (email === normalizeEmail(process.env.ADMIN_EMAIL) || await User.exists({ email })) return fail(response, 409, 'Unable to register this email.')
+  const existing = await User.findOne({ email }).lean()
+  if (email === normalizeEmail(process.env.ADMIN_EMAIL) || existing) {
+    if (existing && !existing.emailVerified && existing.role !== 'admin') await sendCode(email, 'verify')
+    return response.status(202).json({ verificationRequired: true })
+  }
   try {
-    const user = await User.create({ name, email, passwordHash: await hashPassword(password), role: 'customer' })
-    await createSession(response, user)
-    response.status(201).json({ user: publicUser(user) })
+    await User.create({ name, email, passwordHash: await hashPassword(password), role: 'customer', emailVerified: false })
+    await sendCode(email, 'verify')
+    response.status(202).json({ verificationRequired: true })
   } catch (error) {
-    if (error.code === 11000) return fail(response, 409, 'Unable to register this email.')
+    if (error.code === 11000) return response.status(202).json({ verificationRequired: true })
     throw error
   }
 })
 
-router.post('/auth/login', authLimit, async (request, response) => {
+router.post('/auth/login', authLimit, requireCaptcha, async (request, response) => {
   const email = normalizeEmail(request.body?.email)
   const password = request.body?.password
   if (!validEmail(email) || typeof password !== 'string' || password.length > 128) return fail(response, 401, 'Invalid email or password.')
   const user = await User.findOne({ email }).select('+passwordHash')
   if (!await verifyPassword(password, user?.passwordHash) || !user) return fail(response, 401, 'Invalid email or password.')
+  if (!user.emailVerified && user.role !== 'admin') {
+    return response.status(403).json({ error: 'Verify your email before signing in.', code: 'EMAIL_VERIFICATION_REQUIRED' })
+  }
   await endSession(request, response)
   await createSession(response, user)
   response.json({ user: publicUser(user) })
+})
+
+router.post('/auth/code', authLimit, requireCaptcha, async (request, response) => {
+  const email = normalizeEmail(request.body?.email)
+  const purpose = request.body?.purpose
+  if (!validEmail(email) || !['verify', 'reset'].includes(purpose)) return fail(response, 400, 'Enter a valid email.')
+  const user = await User.findOne({ email }).lean()
+  if (user && (purpose === 'reset' || (!user.emailVerified && user.role !== 'admin'))) {
+    try { await sendCode(email, purpose) } catch { /* Keep account existence private. */ }
+  }
+  response.json({ ok: true })
+})
+
+router.post('/auth/verify-email', authLimit, async (request, response) => {
+  const email = normalizeEmail(request.body?.email)
+  const password = request.body?.password
+  if (!validEmail(email) || !validPassword(password)) return fail(response, 400, 'Enter your registration password and code.')
+  const user = await User.findOne({ email }).select('+passwordHash')
+  if (!user || user.role === 'admin' || user.emailVerified ||
+      !await verifyPassword(password, user.passwordHash) ||
+      !await consumeEmailCode(email, 'verify', request.body?.code)) {
+    return fail(response, 400, 'Invalid or expired code or password.')
+  }
+  const updated = await User.findOneAndUpdate({ _id: user._id, emailVerified: { $ne: true } }, { emailVerified: true }, { new: true })
+  if (!updated) return fail(response, 400, 'Please sign in.')
+  await endSession(request, response)
+  await createSession(response, updated)
+  response.json({ user: publicUser(updated) })
+})
+
+router.post('/auth/reset-password', authLimit, async (request, response) => {
+  const email = normalizeEmail(request.body?.email)
+  const password = request.body?.password
+  if (!validEmail(email) || !validPassword(password)) return fail(response, 400, 'Use a valid email and a password of 12–128 characters.')
+  if (!await consumeEmailCode(email, 'reset', request.body?.code)) return fail(response, 400, 'Invalid or expired code.')
+  const user = await User.findOneAndUpdate({ email }, { passwordHash: await hashPassword(password), emailVerified: true }, { new: true })
+  if (!user) return fail(response, 400, 'Invalid or expired code.')
+  await Session.deleteMany({ userId: user._id })
+  await EmailCode.deleteMany({ email })
+  await endSession(request, response)
+  response.json({ ok: true })
 })
 router.post('/auth/logout', async (request, response) => {
   await endSession(request, response)
@@ -211,49 +279,14 @@ router.delete('/admin/products/:id', requireAdmin, writeLimit, async (request, r
   response.json({ ok: true })
 })
 
-router.post('/checkout/demo', requireUser, writeLimit, async (request, response) => {
-  const { items, checkoutKey } = request.body || {}
-  if (typeof checkoutKey !== 'string' || !/^[a-zA-Z0-9-]{16,80}$/.test(checkoutKey) ||
-      !Array.isArray(items) || !items.length || items.length > 50) return fail(response, 400, 'Invalid checkout request.')
-  const existing = await Order.findOne({ userId: request.user._id, checkoutKey })
-  if (existing) return response.json({ order: orderView(existing) })
-  const ids = new Set()
-  const selections = new Set()
-  for (const item of items) {
-    const selection = `${item?.id}:${item?.variantId || ''}:${item?.size || ''}`
-    if (!isId(item?.id) || (item.variantId && !isId(item.variantId)) || selections.has(selection) ||
-        (item.size !== undefined && (typeof item.size !== 'string' || item.size.length > 30)) ||
-        !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 99) {
-      return fail(response, 400, 'Invalid bag items.')
-    }
-    selections.add(selection)
-    ids.add(item.id)
-  }
-  const products = await Product.find({ _id: { $in: [...ids] } }).lean()
-  const lines = []
-  for (const item of items) {
-    const product = products.find((entry) => String(entry._id) === item.id)
-    const variant = product?.variants?.find((entry) => String(entry._id) === item.variantId)
-    const sizes = variant ? variant.sizes : product?.sizes
-    const size = sizes?.find((entry) => entry.size === item.size)
-    const stock = sizes?.length ? size?.stock : variant ? variant.stock : product?.stock
-    if (!product || (product.variants?.length ? !variant : Boolean(item.variantId)) ||
-        (sizes?.length ? !size : Boolean(item.size)) ||
-        !Number.isInteger(stock) || stock < item.quantity) return fail(response, 409, 'A product or color is unavailable or has insufficient stock.')
-    lines.push({ productId: item.id, variantId: variant ? String(variant._id) : undefined,
-      color: variant?.color, size: size?.size, brand: product.brand, sku: product.sku,
-      name: product.name, price: product.price, quantity: item.quantity })
-  }
-  const total = Math.round(lines.reduce((sum, line) => sum + Math.round(line.price * 100) * line.quantity, 0)) / 100
-  try {
-    const order = await Order.create({ userId: request.user._id, customerName: request.user.name,
-      customerEmail: request.user.email, items: lines, total, checkoutKey, payment: 'Demo' })
-    response.status(201).json({ order: orderView(order) })
-  } catch (error) {
-    if (error.code !== 11000) throw error
-    const order = await Order.findOne({ userId: request.user._id, checkoutKey })
-    response.json({ order: orderView(order) })
-  }
+router.post('/checkout/paystack', requireUser, writeLimit, async (request, response) => {
+  const url = await initializePayment(request.user, request.body?.items, request.body?.checkoutKey, request.body?.shipping)
+  response.json({ url })
+})
+
+router.post('/checkout/confirm', requireUser, writeLimit, async (request, response) => {
+  const order = await confirmPayment(request.body?.reference, request.user._id)
+  response.json({ order: orderView(order) })
 })
 
 router.get('/admin/data', requireAdmin, async (_request, response) => {
@@ -262,9 +295,9 @@ router.get('/admin/data', requireAdmin, async (_request, response) => {
     User.find().sort({ createdAt: -1 }).limit(1000).lean(),
     Order.find().sort({ createdAt: -1 }).limit(1000).lean(),
     Product.countDocuments(), User.countDocuments(), Order.countDocuments(),
-    Order.aggregate([{ $match: { status: { $ne: 'Cancelled' } } }, { $group: { _id: null, total: { $sum: '$total' }, count: { $sum: 1 } } }]),
+    Order.aggregate([{ $match: { payment: 'Paystack', paymentState: { $in: ['Paid', 'Review'] } } }, { $group: { _id: null, total: { $sum: '$total' }, count: { $sum: 1 } } }]),
     Order.aggregate([
-      { $match: { status: { $ne: 'Cancelled' }, createdAt: { $gte: new Date(Date.now() - 7 * 86400000) } } },
+      { $match: { payment: 'Paystack', paymentState: { $in: ['Paid', 'Review'] }, createdAt: { $gte: new Date(Date.now() - 7 * 86400000) } } },
       { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: 'UTC' } }, total: { $sum: '$total' } } },
     ]),
   ])
@@ -279,9 +312,17 @@ router.get('/admin/data', requireAdmin, async (_request, response) => {
 })
 router.patch('/admin/orders/:id', requireAdmin, writeLimit, async (request, response) => {
   if (!isId(request.params.id) || !statuses.includes(request.body?.status)) return fail(response, 400, 'Invalid order status.')
-  const order = await Order.findByIdAndUpdate(request.params.id, { status: request.body.status }, { new: true, runValidators: true })
-  if (!order) return fail(response, 404, 'Order not found.')
+  const order = await Order.findOneAndUpdate({ _id: request.params.id, payment: 'Paystack', paymentState: 'Paid' },
+    { status: request.body.status }, { new: true, runValidators: true })
+  if (!order) return fail(response, 409, 'Only confirmed paid orders can be updated.')
   response.json({ order: orderView(order) })
+})
+router.post('/admin/orders/:id/review', requireAdmin, writeLimit, async (request, response) => {
+  if (!isId(request.params.id)) return fail(response, 400, 'Invalid order.')
+  const order = await Order.findOne({ _id: request.params.id, payment: 'Paystack', paymentState: 'Review' })
+  if (!order) return fail(response, 404, 'Order not found.')
+  const updated = await confirmPayment(order.paymentReference, undefined, true)
+  response.json({ order: orderView(updated) })
 })
 
 router.post('/newsletter', writeLimit, async (request, response) => {
