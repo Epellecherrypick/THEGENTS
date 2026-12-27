@@ -46,4 +46,5 @@ export function useSession() {
   return { user, setUser, checking, logout }
 }
 
-export const currency = (amount) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount)
+const nairaFormatter = new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN', currencyDisplay: 'narrowSymbol' })
+export const currency = (amount) => nairaFormatter.format(amount)

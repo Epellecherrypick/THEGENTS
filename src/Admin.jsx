@@ -88,7 +88,7 @@ function ProductForm({ product, onSave, onClose }) {
     <label>Description <span className="admin-muted">Optional</span><textarea maxLength={3000} rows={3} value={form.description || ''} onChange={(event) => update('description', event.target.value)} /></label>
     <label>Category<select value={form.category} onChange={(event) => update('category', event.target.value)}>{categories.map((category) => <option key={category}>{category}</option>)}</select></label>
     <div className="admin-form-row">
-      <label>Price (USD)<input required type="number" min="0" step="0.01" value={form.price} onChange={(event) => update('price', event.target.value)} /></label>
+      <label>Price (NGN)<input required type="number" min="0" step="0.01" value={form.price} onChange={(event) => update('price', event.target.value)} /></label>
       {!form.variants.length && !form.sizes.length && <label>Stock<input required type="number" min="0" step="1" value={form.stock} onChange={(event) => update('stock', event.target.value)} /></label>}
     </div>
     <label>Upload product image<input type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading} onChange={selectImage} /></label>

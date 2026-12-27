@@ -25,6 +25,26 @@ function readStored(key) {
   }
 }
 
+function ProductOptions({ product, selected, setOptions }) {
+  const variant = product.variants?.find((entry) => entry.id === selected.variantId)
+  const sizes = (variant ? variant.sizes : product.sizes) || []
+  return <>
+    {Boolean(product.variants?.length) && <div className="product-options">
+      <span>Color · {selected.color}</span>
+      <div className="color-swatches">{product.variants.map((entry) => <button key={entry.id}
+        className={selected.variantId === entry.id ? 'selected' : ''} style={{ backgroundColor: entry.hex }}
+        aria-label={entry.color} aria-pressed={selected.variantId === entry.id}
+        onClick={() => setOptions((current) => ({ ...current, [product.id]: { variantId: entry.id } }))} />)}</div>
+    </div>}
+    {Boolean(sizes.length) && <div className="product-options"><span>Size · {selected.size}</span>
+      <div className="size-options">{sizes.map((entry) => <button key={entry.size} disabled={!entry.stock}
+        aria-pressed={selected.size === entry.size} onClick={() => setOptions((current) => ({
+          ...current, [product.id]: { variantId: selected.variantId, size: entry.size },
+        }))}>{entry.size}</button>)}</div>
+    </div>}
+  </>
+}
+
 function App() {
   const [products, setProducts] = useState([])
   const { user, setUser, logout, checking } = useSession()
@@ -34,6 +54,7 @@ function App() {
   const [query, setQuery] = useState('')
   const [cart, setCart] = useState(() => readStored('thegents-cart'))
   const [panel, setPanel] = useState(null)
+  const [detailId, setDetailId] = useState(null)
   const [demoMode, setDemoMode] = useState(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -45,6 +66,12 @@ function App() {
   const [newsletterStatus, setNewsletterStatus] = useState('')
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0)
   const subtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0)
+  const detailProduct = products.find((product) => product.id === detailId)
+  const detailSelection = detailProduct && selectProduct(detailProduct, options[detailProduct.id])
+  const openProduct = (id) => {
+    setDetailId(id)
+    setPanel('product')
+  }
 
   useEffect(() => {
     try {
@@ -190,10 +217,6 @@ function App() {
           </button>
           <button className="icon-button" onClick={() => setPanel('saved')} aria-label="Saved items"><Heart size={20} /></button>
           <button className="icon-button" disabled={checking} onClick={() => setDemoMode('account')} aria-label="Account"><User size={20} /></button>
-          <button className="bag-button" onClick={() => setPanel('bag')} aria-label={`Shopping bag with ${cartCount} items`}>
-            <ShoppingBag size={20} />
-            <span>{cartCount}</span>
-          </button>
         </div>
       </header>
 
@@ -255,35 +278,25 @@ function App() {
             <div className="product-grid">
               {filtered.map((product) => {
                 const selected = selectProduct(product, options[product.id])
-                const variant = product.variants?.find((entry) => entry.id === selected.variantId)
-                const sizes = (variant ? variant.sizes : product.sizes) || []
                 return <article className="product-card" id={`product-${product.id}`} key={product.id}>
                   <div className="product-image">
                     {product.badge && <span className="badge">{product.badge}</span>}
                     <button className={`heart ${liked.includes(product.id) ? 'liked' : ''}`} onClick={() => toggleLike(product.id)} aria-label={`Save ${product.name}`} aria-pressed={liked.includes(product.id)}>
                       <Heart size={20} fill={liked.includes(product.id) ? 'currentColor' : 'none'} />
                     </button>
-                    {selected.image && <img src={selected.image} alt={`${product.name}${selected.color ? ` in ${selected.color}` : ''}`} loading="lazy" />}
+                    <button className="product-open" onClick={() => openProduct(product.id)} aria-label={`View ${product.name} details`}>
+                      {selected.image ? <img src={selected.image} alt="" loading="lazy" /> : <span>View product</span>}
+                    </button>
                     <button disabled={!selected.stock} className={`gooey-add ${addedId === selected.cartKey ? 'success' : ''}`} onClick={() => addToCart(selected)} aria-label={`Add ${product.name} to bag`}>
                       <span>{addedId === selected.cartKey ? <Check size={19} /> : '+'}</span>
                       <b>{addedId === selected.cartKey ? 'Added' : 'Add to bag'}</b>
                     </button>
                   </div>
                   <div className="product-meta">
-                    <div><h3>{product.name}</h3><p>{product.brand || product.category}{!selected.stock ? ' · Out of stock' : ''}</p></div>
+                    <div><h3><button className="product-title" onClick={() => openProduct(product.id)}>{product.name}</button></h3><p>{product.brand || product.category}{!selected.stock ? ' · Out of stock' : ''}</p></div>
                     <strong>{formatPrice(product.price)}</strong>
                   </div>
-                  {Boolean(product.variants?.length) && <div className="product-options">
-                    <span>Color · {selected.color}</span><div className="color-swatches">{product.variants.map((entry) => <button key={entry.id}
-                      className={selected.variantId === entry.id ? 'selected' : ''} style={{ backgroundColor: entry.hex }}
-                      aria-label={entry.color} aria-pressed={selected.variantId === entry.id}
-                      onClick={() => setOptions((current) => ({ ...current, [product.id]: { variantId: entry.id } }))} />)}</div>
-                  </div>}
-                  {Boolean(sizes.length) && <div className="product-options"><span>Size · {selected.size}</span>
-                    <div className="size-options">{sizes.map((entry) => <button key={entry.size} disabled={!entry.stock}
-                      aria-pressed={selected.size === entry.size} onClick={() => setOptions((current) => ({
-                        ...current, [product.id]: { variantId: selected.variantId, size: entry.size },
-                      }))}>{entry.size}</button>)}</div></div>}
+                  <ProductOptions product={product} selected={selected} setOptions={setOptions} />
                   {(product.description || product.sku) && <details className="product-description"><summary>Details</summary>
                     {product.description && <p>{product.description}</p>}{product.sku && <p>SKU {product.sku}</p>}</details>}
                 </article>
@@ -319,17 +332,34 @@ function App() {
         <div className="newsletter"><b>Notes from THEGENTS</b><p>New pieces and private releases, occasionally.</p><form onSubmit={subscribe}><input required type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Email address" aria-label="Email address" /><button aria-label="Subscribe"><ArrowRight size={19} /></button></form><p role="status">{newsletterStatus}</p></div>
       </footer>
 
+      <button className="floating-bag" onClick={() => setPanel('bag')} aria-label={`Shopping bag with ${cartCount} items`}>
+        <ShoppingBag size={22} /><span>{cartCount}</span>
+      </button>
+
       {menuOpen && <div className="mobile-menu open">
         <button className="icon-button" onClick={() => setMenuOpen(false)} aria-label="Close menu"><X size={23} /></button>
         <nav>{['New arrivals', 'Shoes', 'Clothing', 'Bags'].map((name) => <a key={name} href="#shop" onClick={(event) => { event.preventDefault(); shopCategory(name === 'New arrivals' ? 'All' : name) }}>{name}</a>)}</nav>
       </div>}
 
-      {panel && <div className="panel-backdrop" onClick={() => setPanel(null)}>
-        <section className="side-panel" role="dialog" aria-modal="true" aria-label={panel} onClick={(event) => event.stopPropagation()}>
+      {panel && <div className={panel === 'product' ? 'panel-backdrop product-backdrop' : 'panel-backdrop'} onClick={() => setPanel(null)}>
+        <section className={panel === 'product' ? 'side-panel product-detail-panel' : 'side-panel'} role="dialog" aria-modal="true" aria-label={panel === 'product' ? detailProduct?.name : panel} onClick={(event) => event.stopPropagation()}>
           <div className="panel-heading">
-            <h2>{{ bag: 'Shopping bag', saved: 'Saved items', journal: 'The art of travelling light' }[panel] || panel}</h2>
+            <h2>{{ bag: 'Shopping bag', saved: 'Saved items', journal: 'The art of travelling light', product: detailProduct?.name }[panel] || panel}</h2>
             <button className="icon-button" autoFocus onClick={() => setPanel(null)} aria-label="Close panel"><X size={22} /></button>
           </div>
+          {panel === 'product' && detailProduct && detailSelection && <div className="product-detail-body">
+            {detailSelection.image && <img className="detail-image" src={detailSelection.image} alt={`${detailProduct.name}${detailSelection.color ? ` in ${detailSelection.color}` : ''}`} />}
+            <div className="detail-info">
+              <p>{detailProduct.brand || detailProduct.category}</p>
+              <strong className="detail-price">{formatPrice(detailProduct.price)}</strong>
+              {detailProduct.description && <p>{detailProduct.description}</p>}
+              {detailProduct.sku && <p>SKU {detailProduct.sku}</p>}
+              <ProductOptions product={detailProduct} selected={detailSelection} setOptions={setOptions} />
+              <button className="panel-action" disabled={!detailSelection.stock} onClick={() => { addToCart(detailSelection); setPanel('bag') }}>
+                {detailSelection.stock ? 'Add to bag' : 'Out of stock'}
+              </button>
+            </div>
+          </div>}
           {panel === 'bag' && <>
             {cart.length ? cart.map((item) => <div className="panel-item" key={item.cartKey || item.id}>
               {item.image && <img src={item.image} alt="" />}<div><strong>{item.name}</strong>
