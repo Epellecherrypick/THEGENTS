@@ -42,7 +42,7 @@ export async function readSession(request, _response, next) {
     const session = await Session.findOne({ tokenHash: request.sessionHash, expiresAt: { $gt: new Date() } }).lean()
     if (session) {
       const user = await User.findById(session.userId).lean()
-      if (user && (user.emailVerified || user.role === 'admin')) request.user = user
+      if (user) request.user = user
     }
   }
   next()
@@ -81,5 +81,5 @@ export async function bootstrapAdmin() {
     if (existing.role !== 'admin') throw new Error('Admin email belongs to a customer account. Resolve this conflict before startup.')
     return
   }
-  await User.create({ name: 'Store Admin', email, passwordHash: await hashPassword(password), role: 'admin', emailVerified: true })
+  await User.create({ name: 'Store Admin', email, passwordHash: await hashPassword(password), role: 'admin' })
 }

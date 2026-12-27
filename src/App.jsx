@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Check,
   Heart,
+  MessageCircle,
   Menu,
   Search,
   ShoppingBag,
@@ -12,6 +13,7 @@ import {
 import AccountPanel from './AccountPanel.jsx'
 import { currency, useSession } from './api.js'
 import { selectProduct } from './productOptions.js'
+import { storeContact } from './storeContact.js'
 import './App.css'
 
 const formatPrice = currency
@@ -57,7 +59,6 @@ function App() {
   const [panel, setPanel] = useState(null)
   const [detailId, setDetailId] = useState(null)
   const [demoMode, setDemoMode] = useState(null)
-  const [paymentReference, setPaymentReference] = useState(() => new URLSearchParams(window.location.search).get('payment'))
   const [menuOpen, setMenuOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [liked, setLiked] = useState(() => readStored('thegents-saved'))
@@ -68,7 +69,6 @@ function App() {
   const [newsletterStatus, setNewsletterStatus] = useState('')
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0)
   const subtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0)
-  const activeAccountMode = paymentReference && !checking ? (user ? 'payment' : 'account') : demoMode
   const detailProduct = products.find((product) => product.id === detailId)
   const detailSelection = detailProduct && selectProduct(detailProduct, options[detailProduct.id])
   const openProduct = (id) => {
@@ -338,6 +338,9 @@ function App() {
       <button className="floating-bag" onClick={() => setPanel('bag')} aria-label={`Shopping bag with ${cartCount} items`}>
         <ShoppingBag size={22} /><span>{cartCount}</span>
       </button>
+      <a className="floating-contact" href={storeContact.whatsappUrl} target="_blank" rel="noreferrer" aria-label={`WhatsApp ${storeContact.whatsapp}`}>
+        <MessageCircle size={21} /><span>WhatsApp</span>
+      </a>
 
       {menuOpen && <div className="mobile-menu open">
         <button className="icon-button" onClick={() => setMenuOpen(false)} aria-label="Close menu"><X size={23} /></button>
@@ -385,20 +388,11 @@ function App() {
           {panel === 'journal' && <div className="panel-copy"><p>Travelling light starts with pieces that work together. Choose a versatile outer layer, comfortable shoes and a carryall that fits your day.</p><p>Keep the palette simple and leave room to move. A considered wardrobe makes the unexpected easier to meet.</p></div>}
           {panel === 'Delivery' && <p>{import.meta.env.VITE_DELIVERY_INFO || 'Delivery options are arranged when your order request is reviewed.'}</p>}
           {panel === 'Returns' && <p>{import.meta.env.VITE_RETURNS_INFO || 'Please contact the store for returns information before placing an order.'}</p>}
-          {panel === 'Contact' && <p>{import.meta.env.VITE_SUPPORT_EMAIL
-            ? <a className="plain-action" href={`mailto:${import.meta.env.VITE_SUPPORT_EMAIL}`}>{import.meta.env.VITE_SUPPORT_EMAIL}</a>
-            : 'Customer support details will be available when the store launches.'}</p>}
+          {panel === 'Contact' && <p><a className="plain-action" href={storeContact.whatsappUrl} target="_blank" rel="noreferrer">WhatsApp · {storeContact.whatsapp}</a></p>}
         </section>
       </div>}
-      {activeAccountMode && <AccountPanel key={activeAccountMode} initialMode={activeAccountMode} paymentReference={paymentReference} user={user} setUser={setUser} logout={logout} cart={cart} onClose={() => {
-        setDemoMode(null)
-        if (paymentReference) {
-          setPaymentReference(null)
-          const url = new URL(window.location.href)
-          url.searchParams.delete('payment')
-          window.history.replaceState({}, '', url)
-        }
-      }} onComplete={completeOrder} />}
+      {demoMode && <AccountPanel key={demoMode} initialMode={demoMode} user={user} setUser={setUser} logout={logout} cart={cart}
+        onClose={() => setDemoMode(null)} onComplete={completeOrder} />}
     </div>
   )
 }

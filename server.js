@@ -4,10 +4,9 @@ import mongoose from 'mongoose'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import router from './api/routes.js'
-import { webhookRouter } from './api/payments.js'
 import { bootstrapAdmin } from './api/auth.js'
 import { describeStartupError } from './api/startup-errors.js'
-import { EmailCode, Order, Session, Subscriber, User } from './api/models.js'
+import { Order, Session, Subscriber, User } from './api/models.js'
 import { defaultProducts } from './src/catalog.js'
 
 if (!process.env.SITE_URL && process.env.RENDER_EXTERNAL_URL) {
@@ -34,10 +33,9 @@ app.use((_request, response, next) => {
     'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
   })
   if (production) response.set('Content-Security-Policy',
-    "default-src 'self'; script-src 'self' https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; connect-src 'self' https://www.google.com/recaptcha/; frame-src https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; object-src 'none'; base-uri 'self'; frame-ancestors 'none'")
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'")
   next()
 })
-app.use('/webhooks', webhookRouter)
 app.use(express.json({ limit: '256kb' }))
 app.get('/api/health', (_request, response) => {
   const mongo = mongoose.connection.readyState === 1
@@ -82,7 +80,7 @@ async function start() {
     })
     const databaseName = String(mongoose.connection.name || 'unknown').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64)
     console.log(`MongoDB connected to database: ${databaseName}`)
-    for (const [name, model] of [['users', User], ['sessions', Session], ['email codes', EmailCode], ['orders', Order], ['subscribers', Subscriber]]) {
+    for (const [name, model] of [['users', User], ['sessions', Session], ['orders', Order], ['subscribers', Subscriber]]) {
       startupStage = `MongoDB index initialization (${name})`
       await model.init()
     }

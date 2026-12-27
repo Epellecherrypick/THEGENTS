@@ -223,6 +223,14 @@ function AdminWorkspace({ logout }) {
   const updateStatus = (id, status) => {
     mutate(() => api(`/admin/orders/${id}`, { method: 'PATCH', body: { status } }), 'Order status updated')
   }
+  const confirmTransfer = (id) => {
+    if (!window.confirm('Have you checked your OPay transaction history and received the full amount for this order?')) return
+    mutate(() => api(`/admin/orders/${id}/confirm-transfer`, { method: 'POST', body: { confirmed: true } }), 'Transfer confirmation recorded')
+  }
+  const rejectTransfer = (id) => {
+    if (!window.confirm('Reject this pending transfer and cancel the order?')) return
+    mutate(() => api(`/admin/orders/${id}/reject-transfer`, { method: 'POST', body: {} }), 'Transfer rejected')
+  }
   const selectedOrder = modal?.type === 'order' ? data.orders.find((order) => order.id === modal.id) : null
 
   const orderTable = (orders, purchaseView = false) => <div className="admin-table-wrap"><table className="admin-table">
@@ -255,10 +263,10 @@ function AdminWorkspace({ logout }) {
         {!loading && page === 'overview' && <>
           <div className="admin-stats">
             {[
-              ['Paid order value', money(revenue), 'Confirmed Paystack payments', BarChart3],
+              ['Paid order value', money(revenue), 'Confirmed payments', BarChart3],
               ['Orders', String(data.counts?.orders ?? 0), 'All recorded orders', ShoppingBag],
               ['Customers', String(data.counts?.customers ?? 0), 'Registered accounts', Users],
-              ['Average paid order', money(orderValueCount ? revenue / orderValueCount : 0), 'Confirmed Paystack payments', CreditCard],
+              ['Average paid order', money(orderValueCount ? revenue / orderValueCount : 0), 'Confirmed payments', CreditCard],
             ].map(([label, value, hint, Icon]) => <div className="admin-stat" key={label}><div className="admin-stat-label">{label}<Icon size={19} /></div><strong>{value}</strong><small>{hint}</small></div>)}
           </div>
           <section className="admin-card">
@@ -297,12 +305,22 @@ function AdminWorkspace({ logout }) {
       {selectedOrder && <div className="admin-order-detail"><p><b>Customer</b> {customers[selectedOrder.customerId]?.name || selectedOrder.customerName}</p><p><b>Date</b> {dateLabel(selectedOrder.createdAt)}</p><p><b>Payment</b> <Status value={selectedOrder.payment} /></p>
           <div className="admin-detail-items">{selectedOrder.items.map((item, index) => <div key={`${item.productId}-${index}`}><span>{item.name}{item.color ? ` · ${item.color}` : ''}{item.size ? ` · ${item.size}` : ''} × {item.quantity}</span><b>{money(item.price * item.quantity)}</b></div>)}</div>
         <p><b>Payment state</b> {selectedOrder.paymentState}</p>
+        {selectedOrder.sender && <div className="admin-order-detail">
+          <p><b>Sender name</b> {selectedOrder.sender.name}</p>
+          <p><b>Sender phone</b> {selectedOrder.sender.phone}</p>
+          <p><b>Sender account</b> {selectedOrder.sender.accountNumber}</p>
+          {selectedOrder.sender.transferReference && <p><b>Transfer reference</b> {selectedOrder.sender.transferReference}</p>}
+        </div>}
         {selectedOrder.shipping?.address && <p><b>Delivery</b> {[selectedOrder.shipping.address, selectedOrder.shipping.city,
           selectedOrder.shipping.state, selectedOrder.shipping.country, selectedOrder.shipping.phone].join(', ')}</p>}
         <p><b>Total</b> {money(selectedOrder.total)}</p>
-        {selectedOrder.paymentState === 'Review' && <button className="admin-secondary" onClick={() => mutate(
-          () => api(`/admin/orders/${selectedOrder.id}/review`, { method: 'POST', body: {} }), 'Inventory check completed',
-        )}>Retry inventory check</button>}
+        {selectedOrder.payment === 'OPay' && ['Pending', 'Review'].includes(selectedOrder.paymentState) && <>
+          <p>Check your OPay transaction history for the full amount before confirming.</p>
+          <button className="admin-primary" onClick={() => confirmTransfer(selectedOrder.id)}>
+            {selectedOrder.paymentState === 'Review' ? 'Retry stock confirmation' : 'Confirm received transfer'}
+          </button>
+          {selectedOrder.paymentState === 'Pending' && <button className="admin-secondary" onClick={() => rejectTransfer(selectedOrder.id)}>Reject transfer</button>}
+        </>}
         <label>Order status<select disabled={selectedOrder.paymentState !== 'Paid'} value={selectedOrder.status} onChange={(event) => updateStatus(selectedOrder.id, event.target.value)}>{orderStatuses.map((status) => <option key={status}>{status}</option>)}</select></label>
         {selectedOrder.paymentState === 'Paid' && <small>Changing status does not issue a refund or restock items.</small>}
       </div>}

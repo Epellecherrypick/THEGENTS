@@ -1,7 +1,6 @@
 import express from 'express'
 import { ImageAsset, Order, Product, Session, Subscriber, User } from './models.js'
-import { confirmPayment, initializePayment } from './payments.js'
-import { captchaConfig, consumeEmailCode, issueEmailCode, verifyCaptcha } from './email-auth.js'
+import { confirmManualOrder, createManualOrder } from './manual-orders.js'
 import { imageType, maxImageBytes } from './image-validation.js'
 import {
   createSession, endSession, hashPassword, normalizeEmail, publicUser, readSession,
@@ -29,6 +28,7 @@ const orderView = (order) => ({
   shipping: order.shipping,
   paymentState: order.payment === 'Demo' ? 'Legacy demo' : order.paymentState,
 })
+const adminOrderView = (order) => ({ ...orderView(order), sender: order.sender, verifiedAt: order.verifiedAt })
 
 function limiter(limit, duration) {
   const buckets = new Map()
@@ -77,21 +77,6 @@ router.get('/images/:id', async (request, response) => {
 
 router.use(readSession)
 
-router.get('/auth/config', (_request, response) => response.json(captchaConfig()))
-const requireCaptcha = async (request, response, next) => {
-  if (!captchaConfig().ready) return fail(response, 503, 'Authentication verification is temporarily unavailable.')
-  if (!await verifyCaptcha(request)) return fail(response, 400, 'Complete the CAPTCHA and try again.')
-  next()
-}
-
-async function sendCode(email, purpose) {
-  try { await issueEmailCode(email, purpose) } catch {
-    const error = new Error('Email service is temporarily unavailable.')
-    error.status = 503
-    error.publicMessage = error.message
-    throw error
-  }
-}
 
 router.post('/admin/images', requireAdmin, writeLimit,
   express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: maxImageBytes }),
@@ -104,80 +89,34 @@ router.post('/admin/images', requireAdmin, writeLimit,
     response.status(201).json({ url: `/api/images/${image._id}` })
   })
 
-router.post('/auth/register', authLimit, requireCaptcha, async (request, response) => {
+router.post('/auth/register', authLimit, async (request, response) => {
   const name = cleanText(request.body?.name, 120)
   const email = normalizeEmail(request.body?.email)
   const password = request.body?.password
   if (!name || !validEmail(email) || !validPassword(password)) return fail(response, 400, 'Provide a name, valid email and a password of 12–128 characters.')
-  const existing = await User.findOne({ email }).lean()
-  if (email === normalizeEmail(process.env.ADMIN_EMAIL) || existing) {
-    if (existing && !existing.emailVerified && existing.role !== 'admin') await sendCode(email, 'verify')
-    return response.status(202).json({ verificationRequired: true })
-  }
+  if (email === normalizeEmail(process.env.ADMIN_EMAIL) || await User.exists({ email })) return fail(response, 409, 'Unable to register this email.')
   try {
-    await User.create({ name, email, passwordHash: await hashPassword(password), role: 'customer', emailVerified: false })
-    await sendCode(email, 'verify')
-    response.status(202).json({ verificationRequired: true })
+    const user = await User.create({ name, email, passwordHash: await hashPassword(password), role: 'customer' })
+    await endSession(request, response)
+    await createSession(response, user)
+    response.status(201).json({ user: publicUser(user) })
   } catch (error) {
-    if (error.code === 11000) return response.status(202).json({ verificationRequired: true })
+    if (error.code === 11000) return fail(response, 409, 'Unable to register this email.')
     throw error
   }
 })
 
-router.post('/auth/login', authLimit, requireCaptcha, async (request, response) => {
+router.post('/auth/login', authLimit, async (request, response) => {
   const email = normalizeEmail(request.body?.email)
   const password = request.body?.password
   if (!validEmail(email) || typeof password !== 'string' || password.length > 128) return fail(response, 401, 'Invalid email or password.')
   const user = await User.findOne({ email }).select('+passwordHash')
   if (!await verifyPassword(password, user?.passwordHash) || !user) return fail(response, 401, 'Invalid email or password.')
-  if (!user.emailVerified && user.role !== 'admin') {
-    return response.status(403).json({ error: 'Verify your email before signing in.', code: 'EMAIL_VERIFICATION_REQUIRED' })
-  }
   await endSession(request, response)
   await createSession(response, user)
   response.json({ user: publicUser(user) })
 })
 
-router.post('/auth/code', authLimit, requireCaptcha, async (request, response) => {
-  const email = normalizeEmail(request.body?.email)
-  const purpose = request.body?.purpose
-  if (!validEmail(email) || !['verify', 'reset'].includes(purpose)) return fail(response, 400, 'Enter a valid email.')
-  const user = await User.findOne({ email }).lean()
-  if (user && (purpose === 'reset' || (!user.emailVerified && user.role !== 'admin'))) {
-    try { await sendCode(email, purpose) } catch { /* Keep account existence private. */ }
-  }
-  response.json({ ok: true })
-})
-
-router.post('/auth/verify-email', authLimit, async (request, response) => {
-  const email = normalizeEmail(request.body?.email)
-  const password = request.body?.password
-  if (!validEmail(email) || !validPassword(password)) return fail(response, 400, 'Enter your registration password and code.')
-  const user = await User.findOne({ email }).select('+passwordHash')
-  if (!user || user.role === 'admin' || user.emailVerified ||
-      !await verifyPassword(password, user.passwordHash) ||
-      !await consumeEmailCode(email, 'verify', request.body?.code)) {
-    return fail(response, 400, 'Invalid or expired code or password.')
-  }
-  const updated = await User.findOneAndUpdate({ _id: user._id, emailVerified: { $ne: true } }, { emailVerified: true }, { new: true })
-  if (!updated) return fail(response, 400, 'Please sign in.')
-  await endSession(request, response)
-  await createSession(response, updated)
-  response.json({ user: publicUser(updated) })
-})
-
-router.post('/auth/reset-password', authLimit, async (request, response) => {
-  const email = normalizeEmail(request.body?.email)
-  const password = request.body?.password
-  if (!validEmail(email) || !validPassword(password)) return fail(response, 400, 'Use a valid email and a password of 12–128 characters.')
-  if (!await consumeEmailCode(email, 'reset', request.body?.code)) return fail(response, 400, 'Invalid or expired code.')
-  const user = await User.findOneAndUpdate({ email }, { passwordHash: await hashPassword(password), emailVerified: true }, { new: true })
-  if (!user) return fail(response, 400, 'Invalid or expired code.')
-  await Session.deleteMany({ userId: user._id })
-  await EmailCode.deleteMany({ email })
-  await endSession(request, response)
-  response.json({ ok: true })
-})
 router.post('/auth/logout', async (request, response) => {
   await endSession(request, response)
   response.json({ ok: true })
@@ -188,6 +127,19 @@ router.patch('/me', requireUser, writeLimit, async (request, response) => {
   if (!name) return fail(response, 400, 'Provide a valid name.')
   const user = await User.findByIdAndUpdate(request.user._id, { name }, { new: true, runValidators: true })
   response.json({ user: publicUser(user) })
+})
+router.post('/me/password', requireUser, authLimit, async (request, response) => {
+  const { currentPassword, newPassword } = request.body || {}
+  if (!validPassword(newPassword)) return fail(response, 400, 'Use a password of 12–128 characters.')
+  const user = await User.findById(request.user._id).select('+passwordHash')
+  if (!user || !await verifyPassword(currentPassword, user.passwordHash)) return fail(response, 401, 'Current password is incorrect.')
+  const updated = await User.findOneAndUpdate({ _id: user._id, passwordHash: user.passwordHash },
+    { passwordHash: await hashPassword(newPassword) }, { new: true })
+  if (!updated) return fail(response, 409, 'Password changed. Please sign in again.')
+  await Session.deleteMany({ userId: user._id })
+  await endSession(request, response)
+  await createSession(response, updated)
+  response.json({ ok: true })
 })
 router.get('/me/orders', requireUser, async (request, response) => {
   const orders = await Order.find({ userId: request.user._id }).sort({ createdAt: -1 }).limit(100).lean()
@@ -279,14 +231,9 @@ router.delete('/admin/products/:id', requireAdmin, writeLimit, async (request, r
   response.json({ ok: true })
 })
 
-router.post('/checkout/paystack', requireUser, writeLimit, async (request, response) => {
-  const url = await initializePayment(request.user, request.body?.items, request.body?.checkoutKey, request.body?.shipping)
-  response.json({ url })
-})
-
-router.post('/checkout/confirm', requireUser, writeLimit, async (request, response) => {
-  const order = await confirmPayment(request.body?.reference, request.user._id)
-  response.json({ order: orderView(order) })
+router.post('/checkout/opay', requireUser, writeLimit, async (request, response) => {
+  const order = await createManualOrder(request.user, request.body)
+  response.status(201).json({ order: orderView(order) })
 })
 
 router.get('/admin/data', requireAdmin, async (_request, response) => {
@@ -295,16 +242,16 @@ router.get('/admin/data', requireAdmin, async (_request, response) => {
     User.find().sort({ createdAt: -1 }).limit(1000).lean(),
     Order.find().sort({ createdAt: -1 }).limit(1000).lean(),
     Product.countDocuments(), User.countDocuments(), Order.countDocuments(),
-    Order.aggregate([{ $match: { payment: 'Paystack', paymentState: { $in: ['Paid', 'Review'] } } }, { $group: { _id: null, total: { $sum: '$total' }, count: { $sum: 1 } } }]),
+    Order.aggregate([{ $match: { payment: { $in: ['OPay', 'Paystack'] }, paymentState: { $in: ['Paid', 'Review'] } } }, { $group: { _id: null, total: { $sum: '$total' }, count: { $sum: 1 } } }]),
     Order.aggregate([
-      { $match: { payment: 'Paystack', paymentState: { $in: ['Paid', 'Review'] }, createdAt: { $gte: new Date(Date.now() - 7 * 86400000) } } },
+      { $match: { payment: { $in: ['OPay', 'Paystack'] }, paymentState: { $in: ['Paid', 'Review'] }, createdAt: { $gte: new Date(Date.now() - 7 * 86400000) } } },
       { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: 'UTC' } }, total: { $sum: '$total' } } },
     ]),
   ])
   response.json({
     products: products.map(productView),
     customers: users.map((user) => ({ ...publicUser(user), createdAt: user.createdAt })),
-    orders: orders.map(orderView),
+    orders: orders.map(adminOrderView),
     counts: { products: productCount, customers: userCount, orders: orderCount },
     valueStats: valueStats[0] || { total: 0, count: 0 },
     dailyValues: Object.fromEntries(dailyValues.map((day) => [day._id, day.total])),
@@ -312,17 +259,22 @@ router.get('/admin/data', requireAdmin, async (_request, response) => {
 })
 router.patch('/admin/orders/:id', requireAdmin, writeLimit, async (request, response) => {
   if (!isId(request.params.id) || !statuses.includes(request.body?.status)) return fail(response, 400, 'Invalid order status.')
-  const order = await Order.findOneAndUpdate({ _id: request.params.id, payment: 'Paystack', paymentState: 'Paid' },
+  const order = await Order.findOneAndUpdate({ _id: request.params.id, payment: { $in: ['OPay', 'Paystack'] }, paymentState: 'Paid' },
     { status: request.body.status }, { new: true, runValidators: true })
   if (!order) return fail(response, 409, 'Only confirmed paid orders can be updated.')
   response.json({ order: orderView(order) })
 })
-router.post('/admin/orders/:id/review', requireAdmin, writeLimit, async (request, response) => {
+router.post('/admin/orders/:id/confirm-transfer', requireAdmin, writeLimit, async (request, response) => {
+  if (!isId(request.params.id) || request.body?.confirmed !== true) return fail(response, 400, 'Confirm the received transfer first.')
+  const order = await confirmManualOrder(request.params.id, request.user._id)
+  response.json({ order: adminOrderView(order) })
+})
+router.post('/admin/orders/:id/reject-transfer', requireAdmin, writeLimit, async (request, response) => {
   if (!isId(request.params.id)) return fail(response, 400, 'Invalid order.')
-  const order = await Order.findOne({ _id: request.params.id, payment: 'Paystack', paymentState: 'Review' })
-  if (!order) return fail(response, 404, 'Order not found.')
-  const updated = await confirmPayment(order.paymentReference, undefined, true)
-  response.json({ order: orderView(updated) })
+  const order = await Order.findOneAndUpdate({ _id: request.params.id, payment: 'OPay', paymentState: 'Pending' },
+    { paymentState: 'Failed', status: 'Cancelled' }, { new: true })
+  if (!order) return fail(response, 409, 'Only pending transfers can be rejected.')
+  response.json({ order: adminOrderView(order) })
 })
 
 router.post('/newsletter', writeLimit, async (request, response) => {
